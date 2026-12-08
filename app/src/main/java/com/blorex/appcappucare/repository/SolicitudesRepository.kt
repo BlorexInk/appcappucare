@@ -8,6 +8,9 @@ import com.blorex.appcappucare.room.entities.SolicitudEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 
 /**
  * Repositorio reactivo y persistente en Jetpack Room para la recepción y gestión de solicitudes de modificación enviadas a TI (`blorex`).
@@ -48,14 +51,34 @@ object SolicitudesRepository {
     }
 
     /** Registra una nueva solicitud de cambio enviada por un trabajador en Room. */
-    fun crearSolicitud(s: SolicitudModificacion): Boolean {
-        roomDatabase?.let { db ->
-            CoroutineScope(Dispatchers.IO).launch {
-                db.solicitudDao().guardarOActualizarSolicitud(SolicitudEntity.fromDomainModel(s))
+    suspend fun crearSolicitud(s: SolicitudModificacion): Boolean {
+        val db = roomDatabase ?: return false
+
+        return try {
+            withContext(Dispatchers.IO) {
+                db.solicitudDao().guardarOActualizarSolicitud(
+                    SolicitudEntity.fromDomainModel(s)
+                )
             }
+
+            withContext(Dispatchers.Main) {
+                listaSolicitudes.add(0, s)
+            }
+
+            true
+
+        } catch (e: CancellationException) {
+            throw e
+
+        } catch (e: Exception) {
+            Log.e(
+                "SolicitudesRepository",
+                "Error al guardar la solicitud",
+                e
+            )
+
+            false
         }
-        listaSolicitudes.add(0, s)
-        return true
     }
 
     /** Marca una solicitud como ATENDIDA en Room. */
@@ -65,7 +88,8 @@ object SolicitudesRepository {
             val atendida = listaSolicitudes[idx].copy(estado = "ATENDIDO")
             roomDatabase?.let { db ->
                 CoroutineScope(Dispatchers.IO).launch {
-                    db.solicitudDao().guardarOActualizarSolicitud(SolicitudEntity.fromDomainModel(atendida))
+                    db.solicitudDao()
+                        .guardarOActualizarSolicitud(SolicitudEntity.fromDomainModel(atendida))
                 }
             }
             listaSolicitudes[idx] = atendida

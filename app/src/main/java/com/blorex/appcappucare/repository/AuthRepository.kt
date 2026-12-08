@@ -10,6 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * Repositorio encargado del control de usuarios, roles, permisos y autenticación en Jetpack Room.
@@ -17,20 +20,69 @@ import java.util.*
 object AuthRepository {
 
     private var roomDatabase: AppRoomDatabase? = null
+
+    private var appContext: Context? = null
     private val listaUsuarios = mutableStateListOf<Usuario>()
+    var usuariosCargados by mutableStateOf(false)
+        private set
+
+    var errorCargaUsuarios by mutableStateOf(false)
+        private set
 
     /** Usuarios habilitados por defecto en el sistema. */
     val usuariosPorDefecto = listOf(
-        Usuario("blorex", "1234", "Carlos Blorex", "TI", "Sistemas / TI", "blorexink@gmail.com", "+56 9 1234 5678", "Av. Principal 100", "Bodega Central XXXX"),
-        Usuario("admin", "admin123", "Ana Martínez", "Administrador", "Administración General", "blorexink@gmail.com", "+56 9 8765 4321", "Calle Centro 250", "Bodega Central XXXX"),
-        Usuario("gerente", "gerente123", "Roberto Silva", "Gerente de Tienda", "Gerencia de Tienda", "blorexink@gmail.com", "+56 9 5555 6666", "Av. Los Leones 50", "Bodega Central XXXX"),
-        Usuario("vendedor", "pass123", "Luis Gómez", "Vendedor", "Ventas y Mostrador", "blorexink@gmail.com", "+56 9 4444 3333", "Pasaje Sol 12", "Bodega Central XXXX")
+        Usuario(
+            "blorex",
+            "1234",
+            "Carlos Blorex",
+            "TI",
+            "Sistemas / TI",
+            "blorexink@gmail.com",
+            "+56 9 1234 5678",
+            "Av. Principal 100",
+            "Bodega Central XXXX"
+        ),
+        Usuario(
+            "admin",
+            "admin123",
+            "Ana Martínez",
+            "Administrador",
+            "Administración General",
+            "blorexink@gmail.com",
+            "+56 9 8765 4321",
+            "Calle Centro 250",
+            "Bodega Central XXXX"
+        ),
+        Usuario(
+            "gerente",
+            "gerente123",
+            "Roberto Silva",
+            "Gerente de Tienda",
+            "Gerencia de Tienda",
+            "blorexink@gmail.com",
+            "+56 9 5555 6666",
+            "Av. Los Leones 50",
+            "Bodega Central XXXX"
+        ),
+        Usuario(
+            "vendedor",
+            "pass123",
+            "Luis Gómez",
+            "Vendedor",
+            "Ventas y Mostrador",
+            "blorexink@gmail.com",
+            "+56 9 4444 3333",
+            "Pasaje Sol 12",
+            "Bodega Central XXXX"
+        )
     )
 
     /**
      * Inicializa el repositorio con la base de datos de Room y carga los usuarios persistidos.
      */
     fun inicializar(context: Context) {
+        appContext = context.applicationContext
+
         if (roomDatabase == null) {
             roomDatabase = AppRoomDatabase.getDatabase(context.applicationContext)
             cargarDesdeDb()
@@ -39,38 +91,70 @@ object AuthRepository {
 
     /** Recarga los usuarios desde la base de datos local Room. */
     fun cargarDesdeDb() {
-        val db = roomDatabase
-        if (db != null) {
-            CoroutineScope(Dispatchers.IO).launch {
-                val entidades = db.usuarioDao().obtenerTodosUsuarios()
-                val lista = entidades.map { it.toDomainModel() }
-                CoroutineScope(Dispatchers.Main).launch {
-                    listaUsuarios.clear()
-                    if (lista.isEmpty()) {
-                        listaUsuarios.addAll(usuariosPorDefecto)
-                        CoroutineScope(Dispatchers.IO).launch {
-                            db.usuarioDao().guardarTodos(usuariosPorDefecto.map { UsuarioEntity.fromDomainModel(it) })
+        val db = roomDatabase ?: return
+        val context = appContext ?: return
+
+        CoroutineScope(Dispatchers.Main).launch {
+            usuariosCargados = false
+            errorCargaUsuarios = false
+
+            try {
+                val lista = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val preferencias = context.getSharedPreferences(
+                        "cappucare_usuarios",
+                        Context.MODE_PRIVATE
+                    )
+
+                    val inicializado = preferencias.getBoolean(
+                        "usuarios_inicializados",
+                        false
+                    )
+
+                    val dao = db.usuarioDao()
+                    val entidades = dao.obtenerTodosUsuarios()
+
+                    if (!inicializado) {
+                        if (entidades.isEmpty()) {
+                            dao.guardarTodos(
+                                usuariosPorDefecto.map {
+                                    UsuarioEntity.fromDomainModel(it)
+                                }
+                            )
                         }
-                    } else {
-                        for (u in lista) {
-                            val emailAjustado = if (u.email.isBlank() || u.email.contains("appcappucare.com")) "blorexink@gmail.com" else u.email
-                            listaUsuarios.add(u.copy(email = emailAjustado))
+
+                        check(
+                            preferencias.edit()
+                                .putBoolean("usuarios_inicializados", true)
+                                .commit()
+                        ) {
+                            "No se pudo registrar la inicialización de usuarios"
                         }
                     }
+
+                    dao.obtenerTodosUsuarios().map {
+                        it.toDomainModel()
+                    }
                 }
-            }
-        } else {
-            if (listaUsuarios.isEmpty()) {
-                listaUsuarios.addAll(usuariosPorDefecto)
+
+                listaUsuarios.clear()
+                listaUsuarios.addAll(lista)
+                usuariosCargados = true
+
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorCargaUsuarios = true
+                android.util.Log.e(
+                    "CappuCareAuth",
+                    "Error al cargar usuarios desde Room",
+                    e
+                )
             }
         }
     }
 
     /** Retorna la lista reactiva de usuarios registrados. */
     fun obtenerUsuarios(): List<Usuario> {
-        if (listaUsuarios.isEmpty()) {
-            listaUsuarios.addAll(usuariosPorDefecto)
-        }
         return listaUsuarios
     }
 
@@ -83,24 +167,16 @@ object AuthRepository {
      */
     fun autenticar(usernameInput: String, passwordInput: String): Usuario? {
         val inputUser = usernameInput.trim()
-        val inputPass = passwordInput.trim()
+        val inputPass = passwordInput
 
-        if (listaUsuarios.isEmpty()) {
-            listaUsuarios.addAll(usuariosPorDefecto)
-        }
-
-        var usuarioEncontrado = listaUsuarios.find {
-            it.username.equals(inputUser, ignoreCase = true) && it.password == inputPass
-        }
-
-        if (usuarioEncontrado == null) {
-            usuarioEncontrado = usuariosPorDefecto.find {
-                it.username.equals(inputUser, ignoreCase = true) && it.password == inputPass
-            }
+        val usuarioEncontrado = listaUsuarios.find {
+            it.username.equals(inputUser, ignoreCase = true) &&
+                    it.password == inputPass
         }
 
         if (usuarioEncontrado != null) {
-            val horaActual = SimpleDateFormat("HH:mm 'hrs' - dd/MM/yyyy", Locale.getDefault()).format(Date())
+            val horaActual =
+                SimpleDateFormat("HH:mm 'hrs' - dd/MM/yyyy", Locale.getDefault()).format(Date())
             val usuarioConSesion = usuarioEncontrado.copy(horaInicioSesion = horaActual)
 
             guardarOActualizarUsuario(usuarioConSesion)
@@ -112,11 +188,10 @@ object AuthRepository {
     /** Busca un usuario por username o correo. */
     fun buscarPorUsernameOEmail(query: String): Usuario? {
         val q = query.trim()
-        if (listaUsuarios.isEmpty()) {
-            listaUsuarios.addAll(usuariosPorDefecto)
-        }
+
         return listaUsuarios.find {
-            it.username.equals(q, ignoreCase = true) || it.email.equals(q, ignoreCase = true)
+            it.username.equals(q, ignoreCase = true) ||
+                    it.email.equals(q, ignoreCase = true)
         }
     }
 
@@ -128,7 +203,8 @@ object AuthRepository {
             }
         }
 
-        val idx = listaUsuarios.indexOfFirst { it.username.equals(usuario.username, ignoreCase = true) }
+        val idx =
+            listaUsuarios.indexOfFirst { it.username.equals(usuario.username, ignoreCase = true) }
         if (idx != -1) {
             listaUsuarios[idx] = usuario
         } else {

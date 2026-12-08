@@ -38,8 +38,7 @@ import com.blorex.appcappucare.viewmodel.AuthViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    authViewModel: AuthViewModel,
-    onLoginSuccess: () -> Unit
+    authViewModel: AuthViewModel, onLoginSuccess: () -> Unit
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     val logoAppUri = ConfiguracionAppRepository.logoAppUri
@@ -72,8 +71,7 @@ fun LoginScreen(
                     Box(contentAlignment = Alignment.Center) {
                         if (logoAppUri.isNotBlank()) {
                             CargarImagenProducto(
-                                uriString = logoAppUri,
-                                modifier = Modifier.fillMaxSize()
+                                uriString = logoAppUri, modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Icon(
@@ -154,7 +152,9 @@ fun LoginScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password, imeAction = ImeAction.Done
+                    ),
                     keyboardActions = KeyboardActions(onDone = {
                         if (authViewModel.iniciarSesion()) {
                             onLoginSuccess()
@@ -166,8 +166,7 @@ fun LoginScreen(
 
                 // Recover Password Button
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = { authViewModel.abrirDialogoRecuperar() }) {
                         Text(
@@ -193,9 +192,7 @@ fun LoginScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = "Iniciar Sesión",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "Iniciar Sesión", fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                 }
 
@@ -207,20 +204,12 @@ fun LoginScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Usuarios habilitados de acceso:",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "• blorex  |  clave: 1234 (TI / Admin)\n• admin  |  clave: admin123 (Administrador)\n• gerente  |  clave: gerente123 (Gerente)\n• vendedor  |  clave: pass123 (Vendedor)",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Acceso exclusivo para personal autorizado. Si tienes problemas para ingresar, contacta al administrador del sistema.",
+                        modifier = Modifier.padding(12.dp),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -237,7 +226,7 @@ fun LoginScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Ingresa tu usuario o correo electrónico para enviarte las instrucciones de recuperación:",
+                        text = "Ingresa tu usuario o correo electrónico para enviarte las instrucciones de recuperación de contraseña:",
                         fontSize = 13.sp
                     )
 
@@ -261,14 +250,13 @@ fun LoginScreen(
             },
             confirmButton = {
                 Button(onClick = { authViewModel.enviarSolicitudRecuperacion() }) {
-                    Text("Enviar")
+                    Text("Consultar")
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { authViewModel.cerrarDialogoRecuperar() }) {
                     Text("Cerrar")
                 }
-            }
-        )
+            })
     }
 }

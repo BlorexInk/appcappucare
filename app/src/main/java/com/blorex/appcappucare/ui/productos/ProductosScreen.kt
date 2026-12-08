@@ -48,6 +48,7 @@ import java.util.*
 import com.blorex.appcappucare.utils.ImagenesLocalesUtils
 import kotlinx.coroutines.launch
 import com.blorex.appcappucare.repository.sync.SyncBackendRepository
+import com.blorex.appcappucare.utils.ValidadorProducto
 
 /**
  * Pantalla de Gestión de Productos / Inventario CRUD.
@@ -194,12 +195,17 @@ fun ProductosScreen(
                     estadoStock = ProductosRepository.calcularEstadoStock(cantidad, min),
                     imagenes = imagenes
                 )
-                if (vm.productoEnEdicion != null) {
+                val guardado = if (vm.productoEnEdicion != null) {
                     ProductosRepository.actualizarProducto(prod)
                 } else {
                     ProductosRepository.agregarProducto(prod)
                 }
-                vm.cerrarFormulario()
+
+                if (guardado) {
+                    vm.cerrarFormulario()
+                }
+
+                guardado
             })
     }
 
@@ -235,8 +241,9 @@ fun ProductoCard(
     accionesHabilitadas: Boolean = true
 ) {
     val context = LocalContext.current
-    val formatoMoneda = NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
-        maximumFractionDigits = 0
+    val formatoMoneda = NumberFormat.getCurrencyInstance(Locale("es", "CL")).apply {
+        maximumFractionDigits = 2
+        minimumFractionDigits = if (producto.valor % 1.0 == 0.0) 0 else 2
     }
     val primeraImagen = producto.imagenes.firstOrNull() ?: ""
 
@@ -348,7 +355,7 @@ fun FormularioProductoDialog(
     productoEdicion: Producto?,
     mensajeError: String?,
     onDismiss: () -> Unit,
-    onGuardar: (codigo: String, nombre: String, descripcion: String, valor: Double, cantidad: Int, unidad: String, min: Int, imagenes: List<String>) -> Unit
+    onGuardar: (codigo: String, nombre: String, descripcion: String, valor: Double, cantidad: Int, unidad: String, min: Int, imagenes: List<String>) -> Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -358,7 +365,7 @@ fun FormularioProductoDialog(
     var descripcion by remember { mutableStateOf(productoEdicion?.descripcion ?: "") }
     var valorText by remember {
         mutableStateOf(
-            productoEdicion?.valor?.toInt()?.toString() ?: "1500"
+            productoEdicion?.valor?.toString() ?: "1500"
         )
     }
     var cantidadText by remember {
@@ -377,6 +384,8 @@ fun FormularioProductoDialog(
     var fotoTempUri by remember { mutableStateOf<Uri?>(null) }
 
     val esEdicion = productoEdicion != null
+
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
 
 
     // Launcher para Galería de fotos del teléfono
@@ -452,9 +461,11 @@ fun FormularioProductoDialog(
             Column(
                 modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (mensajeError != null) {
+                val errorActual = errorValidacion ?: mensajeError
+
+                if (errorActual != null) {
                     Text(
-                        text = mensajeError,
+                        text = errorActual,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold
@@ -497,9 +508,9 @@ fun FormularioProductoDialog(
                 // Valor / Precio ($)
                 OutlinedTextField(
                     value = valorText,
-                    onValueChange = { valorText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { valorText = it },
                     label = { Text("Precio / Valor ($)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -507,7 +518,7 @@ fun FormularioProductoDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = cantidadText,
-                        onValueChange = { cantidadText = it.filter { c -> c.isDigit() } },
+                        onValueChange = { cantidadText = it },
                         label = { Text("Stock") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -525,7 +536,7 @@ fun FormularioProductoDialog(
 
                 OutlinedTextField(
                     value = nivelMinimoText,
-                    onValueChange = { nivelMinimoText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { nivelMinimoText = it },
                     label = { Text("Nivel Mínimo") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -621,12 +632,41 @@ fun FormularioProductoDialog(
         },
         confirmButton = {
             Button(onClick = {
-                val valNum = valorText.toDoubleOrNull() ?: 0.0
-                val cant = cantidadText.toIntOrNull() ?: 0
-                val min = nivelMinimoText.toIntOrNull() ?: 0
-                onGuardar(
-                    codigo, nombre, descripcion, valNum, cant, unidadMedida, min, imagenesList
+
+                val codigoDuplicado = ProductosRepository
+                    .getProductosFicticios()
+                    .any {
+                        it.codigo.equals(codigo.trim(), ignoreCase = true) &&
+                                !it.codigo.equals(productoEdicion?.codigo, ignoreCase = true)
+                    }
+
+                errorValidacion = ValidadorProducto.validar(
+                    codigo = codigo,
+                    nombre = nombre,
+                    valor = valorText,
+                    cantidad = cantidadText,
+                    unidadMedida = unidadMedida,
+                    nivelMinimo = nivelMinimoText,
+                    codigoDuplicado = codigoDuplicado
                 )
+
+                if (errorValidacion == null) {
+                    val guardado = onGuardar(
+                        codigo.trim(),
+                        nombre.trim(),
+                        descripcion.trim(),
+                        valorText.trim().toDouble(),
+                        cantidadText.trim().toInt(),
+                        unidadMedida.trim(),
+                        nivelMinimoText.trim().toInt(),
+                        imagenesList
+                    )
+
+                    if (!guardado) {
+                        errorValidacion =
+                            "No se pudo guardar el producto. Revise los datos e intente nuevamente."
+                    }
+                }
             }) {
                 Text(if (esEdicion) "Actualizar" else "Guardar")
             }

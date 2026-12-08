@@ -30,12 +30,22 @@ import androidx.compose.ui.unit.sp
 import com.blorex.appcappucare.model.Usuario
 import com.blorex.appcappucare.repository.AuthRepository
 import com.blorex.appcappucare.ui.components.CargarImagenProducto
+import com.blorex.appcappucare.utils.ValidadorUsuario
+import com.blorex.appcappucare.utils.ImagenesLocalesUtils
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Módulo de Gestión de Usuarios y Control de Acceso por Roles (RBAC).
  *
- * Exclusivo para el usuario de **TI (`blorex`)** y **Administradores**. Permite crear, modificar roles,
- * fotos de perfil, categorías de cargo, bodegas y eliminar usuarios registrados en la base de datos local y servidor Backend.
+ * Exclusivo para usuarios con permisos de TI. Permite crear, editar y eliminar usuarios,
+ * gestionar roles, fotografías de perfil, categorías de cargo y bodegas mediante persistencia local en Room.
  *
  * @param onDismiss Callback para cerrar el módulo.
  */
@@ -125,7 +135,11 @@ fun GestionUsuariosDialog(
                         },
                         colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Nuevo Usuario", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Nuevo Usuario",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 }
 
@@ -267,7 +281,11 @@ fun TarjetaUsuarioItem(
 
             Row {
                 IconButton(onClick = onEditar) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Editar",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
                 IconButton(
                     onClick = onEliminar,
@@ -276,7 +294,11 @@ fun TarjetaUsuarioItem(
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "Eliminar",
-                        tint = if (usuario.username.equals("blorex", ignoreCase = true)) Color.Gray else MaterialTheme.colorScheme.error
+                        tint = if (usuario.username.equals(
+                                "blorex",
+                                ignoreCase = true
+                            )
+                        ) Color.Gray else MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -291,24 +313,59 @@ fun FormularioUsuarioModal(
     onGuardar: (Usuario) -> Unit
 ) {
     var username by remember { mutableStateOf(usuarioEdicion?.username ?: "") }
-    var password by remember { mutableStateOf(usuarioEdicion?.password ?: "1234") }
+    var password by remember { mutableStateOf("") }
     var nombre by remember { mutableStateOf(usuarioEdicion?.nombreCompleto ?: "") }
-    var email by remember { mutableStateOf(usuarioEdicion?.email ?: "blorexink@gmail.com") }
+    var email by remember { mutableStateOf(usuarioEdicion?.email ?: "") }
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
     var rol by remember { mutableStateOf(usuarioEdicion?.rol ?: "Vendedor") }
-    var categoria by remember { mutableStateOf(usuarioEdicion?.categoriaCargo ?: "Ventas y Mostrador") }
+    var categoria by remember {
+        mutableStateOf(
+            usuarioEdicion?.categoriaCargo ?: "Ventas y Mostrador"
+        )
+    }
     var telefono by remember { mutableStateOf(usuarioEdicion?.telefono ?: "+56 9 1234 5678") }
     var direccion by remember { mutableStateOf(usuarioEdicion?.direccion ?: "Av. Principal 100") }
-    var bodega by remember { mutableStateOf(usuarioEdicion?.ubicacionBodega ?: "Bodega Central XXXX") }
+    var bodega by remember {
+        mutableStateOf(
+            usuarioEdicion?.ubicacionBodega ?: "Bodega Central XXXX"
+        )
+    }
     var fotoPerfilUrl by remember { mutableStateOf(usuarioEdicion?.fotoPerfilUrl ?: "") }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var guardandoFoto by remember { mutableStateOf(false) }
 
     val esEdicion = usuarioEdicion != null
 
-    // Launcher para asignar foto de perfil desde la galería (Solo TI)
+    val esUsuarioPrincipal =
+        usuarioEdicion?.username.equals("blorex", ignoreCase = true)
+
+    // Launcher para guardar fotografías de perfil localmente
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            fotoPerfilUrl = uri.toString()
+        if (uri != null && !guardandoFoto) {
+            guardandoFoto = true
+            errorValidacion = null
+
+            scope.launch {
+                try {
+                    val imagenLocal = ImagenesLocalesUtils.guardarImagenLocal(
+                        context,
+                        uri.toString()
+                    )
+
+                    if (imagenLocal != null) {
+                        fotoPerfilUrl = imagenLocal
+                    } else {
+                        errorValidacion =
+                            "No se pudo guardar la fotografía de perfil."
+                    }
+                } finally {
+                    guardandoFoto = false
+                }
+            }
         }
     }
 
@@ -323,6 +380,21 @@ fun FormularioUsuarioModal(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                errorValidacion?.let { error ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 // Photo Picker Header for TI
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (fotoPerfilUrl.isNotBlank()) {
@@ -330,7 +402,10 @@ fun FormularioUsuarioModal(
                             uriString = fotoPerfilUrl,
                             modifier = Modifier
                                 .size(50.dp)
-                                .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    shape = CircleShape
+                                )
                         )
                     } else {
                         Surface(
@@ -340,7 +415,8 @@ fun FormularioUsuarioModal(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = if (username.isNotBlank()) username.take(2).uppercase() else "US",
+                                    text = if (username.isNotBlank()) username.take(2)
+                                        .uppercase() else "US",
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -351,12 +427,21 @@ fun FormularioUsuarioModal(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Button(
+                        enabled = !guardandoFoto,
                         onClick = { galleryLauncher.launch("image/*") },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Default.PhotoCamera,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Asignar Foto de Perfil", fontSize = 11.sp)
+                        Text(
+                            if (guardandoFoto) "Guardando foto..."
+                            else "Asignar Foto de Perfil",
+                            fontSize = 11.sp
+                        )
                     }
                 }
 
@@ -374,7 +459,24 @@ fun FormularioUsuarioModal(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Contraseña") },
+                    label = {
+                        Text(
+                            if (esEdicion) "Nueva contraseña"
+                            else "Contraseña"
+                        )
+                    },
+                    supportingText = {
+                        Text(
+                            if (esEdicion)
+                                "Dejar vacío para conservar la contraseña actual."
+                            else
+                                "Mínimo 8 caracteres."
+                        )
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -396,24 +498,52 @@ fun FormularioUsuarioModal(
                 )
 
                 // Selector de Rol
-                Text("Rol de Permisos:", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.align(Alignment.Start))
-                val roles = listOf("TI", "Administrador", "Gerente de Tienda", "Vendedor")
+                Text(
+                    "Rol de Permisos:",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.Start)
+                )
+
+                val roles = listOf(
+                    "TI",
+                    "Administrador",
+                    "Gerente de Tienda",
+                    "Vendedor"
+                )
+
                 roles.forEach { r ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { rol = r }
+                            .clickable(enabled = !esUsuarioPrincipal) {
+                                rol = r
+                            }
                     ) {
-                        RadioButton(selected = (rol == r), onClick = { rol = r })
+                        RadioButton(
+                            selected = (rol == r),
+                            onClick = { rol = r },
+                            enabled = !esUsuarioPrincipal
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(r, fontSize = 13.sp)
                     }
                 }
 
                 // Categoría de Cargo
-                Text("Categoría de Cargo:", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.align(Alignment.Start))
-                val categorias = listOf("Sistemas / TI", "Administración General", "Gerencia de Tienda", "Ventas y Mostrador")
+                Text(
+                    "Categoría de Cargo:",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.Start)
+                )
+                val categorias = listOf(
+                    "Sistemas / TI",
+                    "Administración General",
+                    "Gerencia de Tienda",
+                    "Ventas y Mostrador"
+                )
                 categorias.forEach { c ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -454,19 +584,55 @@ fun FormularioUsuarioModal(
         },
         confirmButton = {
             Button(
+                enabled = !guardandoFoto,
                 onClick = {
+                    val conservarPassword =
+                        usuarioEdicion != null && password.isEmpty()
+
+                    val usuarioDuplicado = AuthRepository.obtenerUsuarios().any {
+                        it.username.equals(username.trim(), ignoreCase = true) &&
+                                !it.username.equals(
+                                    usuarioEdicion?.username,
+                                    ignoreCase = true
+                                )
+                    }
+
+                    errorValidacion = ValidadorUsuario.validar(
+                        username = username,
+                        password = password,
+                        nombre = nombre,
+                        email = email,
+                        rol = rol,
+                        categoria = categoria,
+                        telefono = telefono,
+                        direccion = direccion,
+                        bodega = bodega,
+                        usuarioDuplicado = usuarioDuplicado,
+                        conservarPassword = conservarPassword
+                    )
+
+                    if (errorValidacion != null) {
+                        return@Button
+                    }
                     val u = Usuario(
                         username = username.trim(),
-                        password = password,
+                        password = if (conservarPassword)
+                            usuarioEdicion!!.password
+                        else
+                            password,
                         nombreCompleto = nombre.trim(),
-                        rol = rol,
+                        rol = if (esUsuarioPrincipal) "TI" else rol,
                         categoriaCargo = categoria,
                         email = email.trim(),
                         telefono = telefono.trim(),
                         direccion = direccion.trim(),
                         ubicacionBodega = bodega.trim(),
                         fotoPerfilUrl = fotoPerfilUrl,
-                        fechaRegistro = usuarioEdicion?.fechaRegistro ?: "20/10/2026",
+                        fechaRegistro = usuarioEdicion?.fechaRegistro
+                            ?: SimpleDateFormat(
+                                "dd/MM/yyyy",
+                                Locale.getDefault()
+                            ).format(Date()),
                         horaInicioSesion = usuarioEdicion?.horaInicioSesion ?: "Sesión Inactiva"
                     )
                     onGuardar(u)

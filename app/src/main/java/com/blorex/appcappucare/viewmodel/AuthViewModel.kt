@@ -48,21 +48,54 @@ class AuthViewModel : ViewModel() {
      * @return `true` si el acceso fue exitoso; `false` si las credenciales son incorrectas.
      */
     fun iniciarSesion(): Boolean {
-        if (usernameInput.isBlank() || passwordInput.isBlank()) {
-            errorLogin = "Por favor, completa todos los campos"
+        errorLogin = null
+
+        if (usernameInput.isBlank()) {
+            errorLogin = "El nombre de usuario es obligatorio."
             return false
         }
 
-        val usuario = AuthRepository.autenticar(usernameInput, passwordInput)
-        if (usuario != null) {
-            usuarioLogueado = usuario
-            errorLogin = null
-            usernameInput = ""
-            passwordInput = ""
-            return true
-        } else {
-            errorLogin = "Usuario o contraseña incorrectos"
+        if (passwordInput.isBlank()) {
+            errorLogin = "La contraseña es obligatoria."
             return false
+        }
+
+        if (AuthRepository.errorCargaUsuarios) {
+            errorLogin = "No se pudieron cargar los usuarios. Reinicia la aplicación."
+            return false
+        }
+
+        if (!AuthRepository.usuariosCargados) {
+            errorLogin = "Cargando usuarios. Espere un momento."
+            return false
+        }
+
+        return try {
+            val usuario = AuthRepository.autenticar(
+                usernameInput.trim(),
+                passwordInput
+            )
+
+            if (usuario != null) {
+                usuarioLogueado = usuario
+                errorLogin = null
+                usernameInput = ""
+                passwordInput = ""
+                true
+            } else {
+                errorLogin = "Usuario o contraseña incorrectos."
+                false
+            }
+
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "CappuCareAuth",
+                "Error durante el inicio de sesión",
+                e
+            )
+
+            errorLogin = "No se pudo iniciar sesión. Intente nuevamente."
+            false
         }
     }
 
@@ -90,16 +123,29 @@ class AuthViewModel : ViewModel() {
 
     /** Procesa la solicitud de recuperación de contraseña para el correo o usuario ingresado. */
     fun enviarSolicitudRecuperacion() {
-        if (recoveryQueryInput.isBlank()) {
-            mensajeRecuperacion = "Ingresa tu usuario o correo electrónico"
+        mensajeRecuperacion = null
+
+        val consulta = recoveryQueryInput.trim()
+
+        if (consulta.isBlank()) {
+            mensajeRecuperacion =
+                "Ingresa tu usuario o correo electrónico."
             return
         }
 
-        val usuario = AuthRepository.buscarPorUsernameOEmail(recoveryQueryInput)
-        if (usuario != null) {
-            mensajeRecuperacion = "¡Instrucciones enviadas! Se enviaron los pasos para recuperar la contraseña de '${usuario.username}' a ${usuario.email}."
-        } else {
-            mensajeRecuperacion = "No se encontró ningún usuario con ese nombre o correo."
+        if (AuthRepository.errorCargaUsuarios) {
+            mensajeRecuperacion =
+                "No se pudieron cargar los usuarios. Reinicia la aplicación."
+            return
         }
+
+        if (!AuthRepository.usuariosCargados) {
+            mensajeRecuperacion =
+                "Cargando usuarios. Espere un momento."
+            return
+        }
+
+        mensajeRecuperacion =
+            "¡Información de recuperación! Contacta al administrador del sistema para verificar tu identidad y solicitar el restablecimiento de tu contraseña."
     }
 }

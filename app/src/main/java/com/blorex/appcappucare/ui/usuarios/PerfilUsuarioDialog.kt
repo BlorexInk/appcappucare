@@ -1,7 +1,5 @@
 package com.blorex.appcappucare.ui.usuarios
 
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -36,12 +34,16 @@ import com.blorex.appcappucare.model.Usuario
 import com.blorex.appcappucare.repository.AuthRepository
 import com.blorex.appcappucare.repository.SolicitudesRepository
 import com.blorex.appcappucare.ui.components.CargarImagenProducto
+import com.blorex.appcappucare.utils.ValidadorPerfil
+import com.blorex.appcappucare.utils.ValidadorSolicitud
+import com.blorex.appcappucare.utils.ImagenesLocalesUtils
+import kotlinx.coroutines.launch
 
 /**
  * Diálogo modal para visualizar el Perfil de Usuario Completo.
  *
  * Para empleados no-TI, los datos son de solo lectura y ofrece la opción de **"Enviar Solicitud de Cambio a TI"**.
- * Al enviar la solicitud, la app notifica internamente a TI (`blorex`) y envía copia por correo a **`blorexink@gmail.com`**.
+ * Las solicitudes de modificación se almacenan localmente en Room para su revisión por el personal de TI.
  *
  * @param usuario Usuario a consultar.
  * @param usuarioLogueado Usuario autenticado en uso.
@@ -55,27 +57,68 @@ fun PerfilUsuarioDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val esTI = usuarioLogueado.rol.equals("TI", ignoreCase = true)
 
     var modoEdicion by remember { mutableStateOf(false) }
     var mostrarModalSolicitud by remember { mutableStateOf(false) }
     var mensajeConfirmacionSolicitud by remember { mutableStateOf<String?>(null) }
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
 
     var nombreCompleto by remember { mutableStateOf(usuario.nombreCompleto) }
     var telefono by remember { mutableStateOf(usuario.telefono) }
     var direccion by remember { mutableStateOf(usuario.direccion) }
     var bodega by remember { mutableStateOf(usuario.ubicacionBodega) }
-    var fotoUrl by remember { mutableStateOf(usuario.fotoPerfilUrl) }
+    var fotoUrl by remember(usuario.username) {
+        mutableStateOf(
+            AuthRepository.obtenerUsuarios()
+                .firstOrNull {
+                    it.username.equals(
+                        usuario.username,
+                        ignoreCase = true
+                    )
+                }
+                ?.fotoPerfilUrl ?: usuario.fotoPerfilUrl
+        )
+    }
     var categoriaCargo by remember { mutableStateOf(usuario.categoriaCargo) }
 
     // Launcher para cambiar foto de perfil desde la galería (Exclusivo para TI)
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            fotoUrl = uri.toString()
-            val uActualizado = usuario.copy(fotoPerfilUrl = fotoUrl)
-            AuthRepository.guardarOActualizarUsuario(uActualizado)
+        if (uri != null && esTI) {
+            scope.launch {
+                errorValidacion = null
+
+                val imagenLocal = ImagenesLocalesUtils.guardarImagenLocal(
+                    context,
+                    uri.toString()
+                )
+
+                if (imagenLocal != null) {
+                    val usuarioActual = AuthRepository.obtenerUsuarios()
+                        .firstOrNull {
+                            it.username.equals(
+                                usuario.username,
+                                ignoreCase = true
+                            )
+                        }
+
+                    if (usuarioActual != null) {
+                        val uActualizado = usuarioActual.copy(
+                            fotoPerfilUrl = imagenLocal
+                        )
+
+                        AuthRepository.guardarOActualizarUsuario(uActualizado)
+                        fotoUrl = imagenLocal
+                    } else {
+                        errorValidacion = "No se encontró el usuario."
+                    }
+                } else {
+                    errorValidacion = "No se pudo guardar la fotografía de perfil."
+                }
+            }
         }
     }
 
@@ -109,7 +152,25 @@ fun PerfilUsuarioDialog(
 
                     // Solo el usuario TI (blorex) puede editar directamente los datos
                     if (esTI) {
-                        IconButton(onClick = { modoEdicion = !modoEdicion }) {
+                        IconButton(
+                            onClick = {
+                                errorValidacion = null
+
+                                if (modoEdicion) {
+                                    val usuarioActual = AuthRepository.obtenerUsuarios()
+                                        .firstOrNull {
+                                            it.username.equals(usuario.username, ignoreCase = true)
+                                        } ?: usuario
+
+                                    nombreCompleto = usuarioActual.nombreCompleto
+                                    telefono = usuarioActual.telefono
+                                    direccion = usuarioActual.direccion
+                                    bodega = usuarioActual.ubicacionBodega
+                                }
+
+                                modoEdicion = !modoEdicion
+                            }
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Editar Perfil",
@@ -126,7 +187,10 @@ fun PerfilUsuarioDialog(
                             uriString = fotoUrl,
                             modifier = Modifier
                                 .size(90.dp)
-                                .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    shape = CircleShape
+                                )
                         )
                     } else {
                         Surface(
@@ -256,7 +320,9 @@ fun PerfilUsuarioDialog(
                     Surface(
                         color = Color(0xFFE8F5E9),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
                     ) {
                         Text(
                             text = msg,
@@ -271,6 +337,24 @@ fun PerfilUsuarioDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(16.dp))
+
+                errorValidacion?.let { error ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 // Profile Fields
                 if (modoEdicion && esTI) {
@@ -312,14 +396,26 @@ fun PerfilUsuarioDialog(
 
                         Button(
                             onClick = {
-                                val uActualizado = usuario.copy(
-                                    nombreCompleto = nombreCompleto,
+                                errorValidacion = ValidadorPerfil.validar(
+                                    nombre = nombreCompleto,
                                     telefono = telefono,
                                     direccion = direccion,
-                                    ubicacionBodega = bodega,
+                                    bodega = bodega
+                                )
+
+                                if (errorValidacion != null) {
+                                    return@Button
+                                }
+
+                                val uActualizado = usuario.copy(
+                                    nombreCompleto = nombreCompleto.trim(),
+                                    telefono = telefono.trim(),
+                                    direccion = direccion.trim(),
+                                    ubicacionBodega = bodega.trim(),
                                     fotoPerfilUrl = fotoUrl,
                                     categoriaCargo = categoriaCargo
                                 )
+
                                 AuthRepository.guardarOActualizarUsuario(uActualizado)
                                 modoEdicion = false
                             },
@@ -333,11 +429,31 @@ fun PerfilUsuarioDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FilaPerfilInfo(icon = Icons.Default.Email, titulo = "Correo Electrónico", valor = usuario.email)
-                        FilaPerfilInfo(icon = Icons.Default.Phone, titulo = "Teléfono", valor = telefono)
-                        FilaPerfilInfo(icon = Icons.Default.Home, titulo = "Dirección", valor = direccion)
-                        FilaPerfilInfo(icon = Icons.Default.Business, titulo = "Ubicación Bodega", valor = bodega)
-                        FilaPerfilInfo(icon = Icons.Default.Badge, titulo = "Fecha de Registro", valor = usuario.fechaRegistro)
+                        FilaPerfilInfo(
+                            icon = Icons.Default.Email,
+                            titulo = "Correo Electrónico",
+                            valor = usuario.email
+                        )
+                        FilaPerfilInfo(
+                            icon = Icons.Default.Phone,
+                            titulo = "Teléfono",
+                            valor = telefono
+                        )
+                        FilaPerfilInfo(
+                            icon = Icons.Default.Home,
+                            titulo = "Dirección",
+                            valor = direccion
+                        )
+                        FilaPerfilInfo(
+                            icon = Icons.Default.Business,
+                            titulo = "Ubicación Bodega",
+                            valor = bodega
+                        )
+                        FilaPerfilInfo(
+                            icon = Icons.Default.Badge,
+                            titulo = "Fecha de Registro",
+                            valor = usuario.fechaRegistro
+                        )
 
                         // Si no es TI, ofrecer el botón de solicitar cambios
                         if (!esTI) {
@@ -347,7 +463,11 @@ fun PerfilUsuarioDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Enviar Solicitud de Cambio a TI")
                             }
@@ -358,13 +478,19 @@ fun PerfilUsuarioDialog(
         }
     }
 
-    // Modal para redactar y enviar solicitud de modificación a TI (blorexink@gmail.com)
+    // Modal para registrar solicitudes de modificación de datos dirigidas a TI
     if (mostrarModalSolicitud) {
         var asuntoInput by remember { mutableStateOf("Solicitud de actualización de datos") }
         var detalleInput by remember { mutableStateOf("") }
+        var errorSolicitud by remember { mutableStateOf<String?>(null) }
+        var guardandoSolicitud by remember { mutableStateOf(false) }
 
         AlertDialog(
-            onDismissRequest = { mostrarModalSolicitud = false },
+            onDismissRequest = {
+                if (!guardandoSolicitud) {
+                    mostrarModalSolicitud = false
+                }
+            },
             title = { Text("Solicitar Modificación de Datos a TI") },
             text = {
                 Column(
@@ -372,9 +498,25 @@ fun PerfilUsuarioDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "La modificación de datos de trabajadores es gestionada exclusivamente por el departamento de TI. Se notificará en la app y se enviará una copia por correo a blorexink@gmail.com:",
+                        text = "La modificación de datos de trabajadores es gestionada por el departamento de TI. La solicitud quedará registrada en el sistema local para su revisión.",
                         fontSize = 12.sp
                     )
+
+                    errorSolicitud?.let { error ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
 
                     OutlinedTextField(
                         value = asuntoInput,
@@ -395,44 +537,57 @@ fun PerfilUsuarioDialog(
             },
             confirmButton = {
                 Button(
+                    enabled = !guardandoSolicitud,
                     onClick = {
-                        if (asuntoInput.isNotBlank() && detalleInput.isNotBlank()) {
-                            val nuevaSol = SolicitudModificacion(
-                                usernameEmpleado = usuario.username,
-                                nombreEmpleado = usuario.nombreCompleto,
-                                rolEmpleado = usuario.rol,
-                                asunto = asuntoInput.trim(),
-                                detalle = detalleInput.trim()
-                            )
-                            SolicitudesRepository.crearSolicitud(nuevaSol)
+                        errorSolicitud = ValidadorSolicitud.validar(
+                            asunto = asuntoInput,
+                            detalle = detalleInput
+                        )
 
-                            // Disparar Intent de correo de aviso a blorexink@gmail.com
+                        if (errorSolicitud != null) {
+                            return@Button
+                        }
+
+                        val nuevaSol = SolicitudModificacion(
+                            usernameEmpleado = usuario.username,
+                            nombreEmpleado = usuario.nombreCompleto,
+                            rolEmpleado = usuario.rol,
+                            asunto = asuntoInput.trim(),
+                            detalle = detalleInput.trim()
+                        )
+
+                        guardandoSolicitud = true
+
+                        scope.launch {
                             try {
-                                val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                    data = Uri.parse("mailto:blorexink@gmail.com")
-                                    putExtra(Intent.EXTRA_EMAIL, arrayOf("blorexink@gmail.com", usuario.email))
-                                    putExtra(Intent.EXTRA_SUBJECT, "[Solicitud TI AppCappuCare] ${asuntoInput.trim()}")
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "Solicitud enviada por: ${usuario.nombreCompleto} (@${usuario.username})\nRol: ${usuario.rol}\nCorreo: ${usuario.email}\n\nAsunto: ${asuntoInput.trim()}\n\nDetalle:\n${detalleInput.trim()}"
-                                    )
-                                }
-                                onDismiss()
-                                context.startActivity(Intent.createChooser(emailIntent, "Enviar aviso por correo a TI (blorexink@gmail.com)..."))
-                            } catch (e: Exception) {
-                                // Fallback
-                            }
+                                val guardada =
+                                    SolicitudesRepository.crearSolicitud(nuevaSol)
 
-                            mostrarModalSolicitud = false
-                            mensajeConfirmacionSolicitud = "¡Solicitud enviada a TI con éxito! Registrada en sistema y enviada por correo a blorexink@gmail.com."
+                                if (guardada) {
+                                    mostrarModalSolicitud = false
+                                    mensajeConfirmacionSolicitud =
+                                        "Solicitud registrada correctamente en el sistema local."
+                                } else {
+                                    errorSolicitud =
+                                        "No se pudo guardar la solicitud. Inténtalo nuevamente."
+                                }
+                            } finally {
+                                guardandoSolicitud = false
+                            }
                         }
                     }
                 ) {
-                    Text("Enviar Solicitud")
+                    Text(
+                        if (guardandoSolicitud) "Guardando..."
+                        else "Enviar Solicitud"
+                    )
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { mostrarModalSolicitud = false }) {
+                OutlinedButton(
+                    enabled = !guardandoSolicitud,
+                    onClick = { mostrarModalSolicitud = false }
+                ) {
                     Text("Cancelar")
                 }
             }

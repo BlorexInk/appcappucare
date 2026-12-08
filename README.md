@@ -1,8 +1,6 @@
 # CappuCare
 
-**CappuCare** es una aplicación móvil Android orientada a la gestión y consulta de un catálogo de
-insumos médicos. Integra funciones de inventario, carrito de compras y un asistente de inteligencia
-artificial que permite encontrar productos y obtener recomendaciones a partir del catálogo.
+**CappuCare** es una aplicación móvil Android orientada a la gestión y consulta de un catálogo de insumos médicos. Integra funciones de inventario, carrito de compras, administración de usuarios y un asistente de inteligencia artificial que permite encontrar productos y obtener recomendaciones a partir del catálogo.
 
 El proyecto utiliza Spring Boot como único backend y Room como sistema de persistencia local.
 
@@ -10,6 +8,7 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 
 - Consulta y administración de productos del inventario.
 - Creación, edición y eliminación de productos.
+- Validación de formularios y datos ingresados.
 - Persistencia local mediante Room y SQLite.
 - Sincronización automática de productos con el servidor.
 - Sincronización manual de productos, usuarios y configuración.
@@ -18,37 +17,43 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 - Conservación de productos locales ante fallos de conexión.
 - Captura y selección de fotografías mediante cámara y galería.
 - Almacenamiento local de fotografías para su consulta sin conexión.
-- Subida automática de fotografías al servidor.
+- Subida automática de fotografías de productos al servidor.
 - Reutilización de imágenes remotas para evitar cargas duplicadas.
 - Bloqueo de acciones del inventario durante la sincronización.
-- Carrito de compras.
+- Inicio de sesión y control de acceso según roles.
+- Administración de usuarios por parte del personal de TI.
+- Restablecimiento administrativo de contraseñas.
+- Gestión y actualización de perfiles.
+- Registro de solicitudes de modificación de datos dirigidas a TI.
+- Persistencia local de fotografías de perfil.
+- Actualización de fotografías en el menú lateral.
+- Carrito de compras y favoritos.
+- Historial y reportes de ventas.
+- Lectura de códigos QR.
 - Asistente de compras con inteligencia artificial integrado con Gemini.
 - Recomendaciones basadas en el catálogo de productos.
 
-El proyecto también incorpora módulos de usuarios, favoritos, ventas, solicitudes y lectura de
-códigos QR.
-
 ## Tecnologías
 
-| Componente                   | Tecnología                   |
-|------------------------------|------------------------------|
-| Aplicación móvil             | Android, Kotlin              |
-| Interfaz                     | Jetpack Compose / Material 3 |
-| Arquitectura móvil           | MVVM                         |
-| Persistencia local           | Room / SQLite                |
-| Backend                      | Java 17, Spring Boot 3.3.13  |
-| Base de datos del servidor   | SQLite                       |
-| Comunicación con el servidor | API REST                     |
-| Documentación de API         | Swagger / OpenAPI            |
-| Inteligencia artificial      | Google Gemini                |
-| Compilación Android          | Gradle                       |
-| Compilación backend          | Maven                        |
-| Control de versiones         | Git y GitHub                 |
-| Planificación                | Trello                       |
+| Componente | Tecnología |
+|---|---|
+| Aplicación móvil | Android, Kotlin |
+| Interfaz | Jetpack Compose / Material 3 |
+| Arquitectura móvil | MVVM |
+| Persistencia local | Room / SQLite |
+| Backend | Java 17, Spring Boot 3.3.13 |
+| Base de datos del servidor | SQLite |
+| Comunicación con el servidor | API REST |
+| Documentación de API | Swagger / OpenAPI |
+| Inteligencia artificial | Google Gemini |
+| Compilación Android | Gradle |
+| Compilación backend | Maven |
+| Control de versiones | Git y GitHub |
+| Planificación | Trello |
 
 ## Estructura del repositorio
 
-```text
+```
 app/        Aplicación móvil Android
 backend/    Backend Spring Boot
 gradle/     Configuración de Gradle
@@ -57,24 +62,25 @@ README.md   Documentación del proyecto
 
 ## Arquitectura general
 
-La aplicación móvil utiliza una arquitectura MVVM, separando la interfaz de usuario, la lógica de
-presentación y el acceso a los datos.
+La aplicación móvil utiliza una arquitectura MVVM, separando la interfaz de usuario, la lógica de presentación y el acceso a los datos.
 
-Spring Boot centraliza las operaciones del servidor mediante endpoints REST y utiliza SQLite para
-almacenar información de manera persistente.
+Los repositorios administran las operaciones relacionadas con productos, usuarios, solicitudes y configuración de la aplicación.
 
-La aplicación utiliza Room para conservar los productos localmente y permitir el funcionamiento sin
-conexión.
+Spring Boot centraliza las operaciones del servidor mediante endpoints REST y utiliza SQLite para almacenar información de manera persistente.
 
-La integración con Gemini se realiza desde el backend, evitando almacenar la clave de la API
-directamente en la aplicación móvil.
+La aplicación utiliza Room para conservar información localmente y permitir el funcionamiento sin conexión.
+
+Las validaciones de formularios se encuentran separadas de los componentes visuales, facilitando su mantenimiento, reutilización y evaluación mediante pruebas unitarias.
+
+La integración con Gemini se realiza desde el backend, evitando almacenar la clave de la API directamente en la aplicación móvil.
 
 ## Requisitos
 
 - Android Studio.
 - Emulador Android o dispositivo físico compatible.
 - JDK 17 para el backend.
-- Maven disponible en la terminal.
+- Maven 3.9 o superior.
+- Conexión a internet para descargar dependencias.
 - Conexión a internet para utilizar Gemini.
 - Clave válida de la API de Gemini.
 
@@ -90,20 +96,19 @@ mvn spring-boot:run
 
 El servidor se ejecuta en el puerto 3000.
 
-Las variables de entorno configuradas mediante PowerShell permanecen disponibles durante la sesión
-actual de la terminal.
+Las variables de entorno configuradas mediante PowerShell permanecen disponibles durante la sesión actual de la terminal.
 
 ### Comprobar el servidor
 
 Consultar los productos almacenados:
 
-```text
+```
 http://localhost:3000/api/productos
 ```
 
 Acceder a la documentación Swagger:
 
-```text
+```
 http://localhost:3000/swagger-ui/index.html
 ```
 
@@ -113,8 +118,7 @@ Comprobar la configuración del asistente:
 Invoke-RestMethod -Uri "http://localhost:3000/api/ia/estado"
 ```
 
-La respuesta `configurado: true` indica que el backend detecta la clave de Gemini, pero no garantiza
-la disponibilidad del servicio externo.
+La respuesta `configurado: true` indica que el backend detecta la clave de Gemini, pero no garantiza la disponibilidad del servicio externo.
 
 ## Ejecutar la aplicación Android
 
@@ -130,28 +134,27 @@ la disponibilidad del servicio externo.
 
 Para acceder al backend desde el emulador Android:
 
-```text
+```
 http://10.0.2.2:3000
 ```
 
 Para acceder desde el computador:
 
-```text
+```
 http://localhost:3000
 ```
 
-En un dispositivo físico se debe configurar una dirección IP accesible desde la red local. Las
-referencias de imágenes generadas por el backend también deben ser accesibles desde el dispositivo.
+En un dispositivo físico se debe configurar una dirección IP accesible desde la red local. Las referencias de imágenes generadas por el backend también deben ser accesibles desde el dispositivo.
+
+La configuración actual ha sido comprobada principalmente mediante el emulador Android.
 
 ## Modos de funcionamiento
 
 ### Modo offline
 
-Permite trabajar con los datos almacenados localmente mediante Room, sin depender de una conexión
-permanente con el servidor.
+Permite trabajar con los datos almacenados localmente mediante Room, sin depender de una conexión permanente con el servidor.
 
-En este modo es posible crear, editar, consultar y eliminar productos. Las modificaciones se
-conservan localmente y las eliminaciones pendientes se registran para su posterior sincronización.
+En este modo es posible crear, editar, consultar y eliminar productos. Las modificaciones se conservan localmente y las eliminaciones pendientes se registran para su posterior sincronización.
 
 Las fotografías almacenadas localmente también pueden visualizarse sin conexión.
 
@@ -159,71 +162,209 @@ Las fotografías almacenadas localmente también pueden visualizarse sin conexi�
 
 Permite trabajar con el backend Spring Boot mediante una API REST.
 
-Las operaciones de creación, edición y eliminación de productos se envían automáticamente al
-servidor, manteniendo una copia local mediante Room.
+Las operaciones de creación, edición y eliminación de productos se envían automáticamente al servidor, manteniendo una copia local mediante Room.
 
-Las fotografías nuevas se cargan automáticamente al backend. El sistema conserva las imágenes
-locales y reutiliza las referencias remotas disponibles para evitar cargas duplicadas.
+Las fotografías nuevas de productos se cargan automáticamente al backend. El sistema conserva las imágenes locales y reutiliza las referencias remotas disponibles para evitar cargas duplicadas.
 
-Si una operación no puede completarse en el servidor debido a un fallo de conexión, el usuario puede
-realizar posteriormente una sincronización manual.
+Si una operación no puede completarse en el servidor debido a un fallo de conexión, el usuario puede realizar posteriormente una sincronización manual.
 
 ### Sincronización manual
 
-Permite enviar al servidor los productos, usuarios y configuraciones almacenados localmente, además
-de procesar las eliminaciones pendientes.
+Permite enviar al servidor los productos, usuarios y configuraciones almacenados localmente, además de procesar las eliminaciones pendientes de productos.
 
-Si se produce un fallo de conexión, los datos locales se conservan y el usuario puede intentar
-nuevamente la sincronización.
+Si se produce un fallo de conexión, los datos locales se conservan y el usuario puede intentar nuevamente la sincronización.
 
-Durante la sincronización se bloquean temporalmente las acciones de creación, edición y eliminación
-desde la pantalla de inventario.
+Durante la sincronización se bloquean temporalmente las acciones de creación, edición y eliminación desde la pantalla de inventario.
+
+La sincronización actual está orientada principalmente al envío de productos locales al servidor y no constituye un sistema completo de resolución de conflictos entre múltiples dispositivos.
+
+## Autenticación y gestión de usuarios
+
+La aplicación dispone de un sistema de inicio de sesión basado en usuarios almacenados localmente.
+
+Se contemplan cuatro roles:
+
+| Rol | Descripción |
+|---|---|
+| TI | Administración de usuarios, configuración y solicitudes de trabajadores. |
+| Administrador | Acceso al inventario y reportes de ventas. |
+| Gerente de Tienda | Acceso al inventario y reportes de ventas. |
+| Vendedor | Acceso al catálogo, carrito y funciones de venta. |
+
+El acceso a determinadas pantallas y opciones del menú se controla según el rol del usuario.
+
+### Inicio de sesión
+
+El formulario verifica que el nombre de usuario y la contraseña hayan sido ingresados correctamente.
+
+La autenticación utiliza los registros disponibles en el repositorio de usuarios, evitando aceptar contraseñas anteriores mediante credenciales predeterminadas después de una modificación.
+
+Los cambios de contraseña se conservan mediante Room.
+
+### Recuperación de contraseña
+
+La aplicación proporciona instrucciones para solicitar el restablecimiento de contraseña al personal autorizado.
+
+El restablecimiento se realiza mediante el módulo de Gestión de Usuarios, previa verificación de la identidad del trabajador por parte del personal responsable.
+
+Actualmente no existe un servicio automático de envío de correos electrónicos para recuperar contraseñas.
+
+### Gestión de usuarios
+
+El personal de TI puede:
+
+- Crear usuarios.
+- Consultar usuarios registrados.
+- Editar información personal y laboral.
+- Asignar roles y categorías de cargo.
+- Restablecer contraseñas.
+- Asignar fotografías de perfil.
+- Eliminar usuarios.
+
+La cuenta principal de TI dispone de restricciones que impiden su eliminación y modificación de rol desde el formulario de gestión.
+
+Al editar un usuario, dejar el campo de contraseña vacío permite conservar su contraseña actual.
+
+## Validación de formularios
+
+Las reglas de validación se encuentran organizadas en componentes independientes dentro del paquete `utils`.
+
+### ValidadorProducto
+
+Verifica:
+
+- Nombre obligatorio.
+- Código obligatorio.
+- Código no duplicado.
+- Precio numérico, finito y no negativo.
+- Cantidad de stock entera y no negativa.
+- Unidad de medida obligatoria.
+- Nivel mínimo de stock entero y no negativo.
+
+### ValidadorUsuario
+
+Verifica:
+
+- Nombre de usuario obligatorio.
+- Nombre de usuario de entre 3 y 30 caracteres permitidos.
+- Nombre de usuario no duplicado.
+- Contraseña obligatoria para nuevos usuarios.
+- Longitud mínima de 8 caracteres para contraseñas nuevas.
+- Nombre completo obligatorio.
+- Formato válido de correo electrónico.
+- Rol y categoría de cargo válidos.
+- Formato válido de teléfono.
+- Dirección obligatoria.
+- Ubicación de bodega obligatoria.
+
+### ValidadorPerfil
+
+Verifica:
+
+- Nombre completo obligatorio.
+- Teléfono obligatorio y con formato válido.
+- Dirección obligatoria.
+- Ubicación de bodega obligatoria.
+
+### ValidadorSolicitud
+
+Verifica:
+
+- Asunto obligatorio.
+- Longitud del asunto entre 5 y 100 caracteres.
+- Detalle obligatorio.
+- Longitud del detalle entre 10 y 1000 caracteres.
+
+Los formularios muestran mensajes de validación cuando los datos ingresados no cumplen las condiciones establecidas.
+
+## Gestión de perfiles
+
+Los usuarios pueden consultar su información personal y laboral desde el apartado Mi Perfil.
+
+El personal de TI puede modificar directamente los datos permitidos y actualizar fotografías de perfil.
+
+Los demás trabajadores pueden solicitar modificaciones mediante el sistema interno de solicitudes.
+
+Las modificaciones de perfil se conservan localmente mediante Room.
+
+## Solicitudes de trabajadores
+
+La aplicación incorpora un sistema de solicitudes dirigido al personal de TI.
+
+Los trabajadores pueden registrar solicitudes indicando un asunto y una descripción de la modificación requerida.
+
+Las solicitudes se almacenan localmente mediante Room y pueden ser consultadas desde el buzón de TI.
+
+Los estados disponibles son:
+
+- PENDIENTE.
+- ATENDIDO.
+
+El sistema muestra un contador de solicitudes pendientes y permite marcarlas como atendidas.
+
+Las solicitudes y sus estados se conservan después de reiniciar la aplicación.
+
+Actualmente las solicitudes funcionan de manera local y no se transmiten automáticamente entre dispositivos ni mediante correo electrónico.
 
 ## Gestión de fotografías
 
-La aplicación permite incorporar fotografías a los productos mediante la cámara y la galería del
-dispositivo.
+### Fotografías de productos
 
-Las fotografías seleccionadas desde la galería se almacenan en el almacenamiento interno de la
-aplicación, permitiendo conservarlas después de reiniciar la aplicación.
+La aplicación permite incorporar fotografías a los productos mediante la cámara y la galería del dispositivo.
 
-En el modo online, las fotografías se envían al backend y se generan referencias para su consulta
-mediante HTTP.
+Las fotografías seleccionadas desde la galería se almacenan en el almacenamiento interno de la aplicación, permitiendo conservarlas después de reiniciar la aplicación.
 
-Las fotografías remotas descargadas correctamente se almacenan localmente para permitir su
-visualización sin conexión.
+En el modo online, las fotografías de productos se envían al backend y se generan referencias para su consulta mediante HTTP.
 
-El sistema registra las referencias de imágenes previamente sincronizadas y comprueba su
-disponibilidad antes de volver a cargarlas al servidor.
+Las fotografías remotas descargadas correctamente se almacenan localmente para permitir su visualización sin conexión.
+
+El sistema registra las referencias de imágenes previamente sincronizadas y comprueba su disponibilidad antes de volver a cargarlas al servidor.
+
+### Fotografías de perfil
+
+El personal de TI puede asignar y actualizar fotografías de perfil mediante la galería del dispositivo.
+
+Las imágenes se copian al almacenamiento interno de la aplicación para conservar su disponibilidad después de reiniciar.
+
+Las fotografías se visualizan en los formularios correspondientes, el perfil del usuario y el menú lateral.
+
+El encabezado del menú lateral utiliza el siguiente orden de prioridad:
+
+1. Fotografía personal del usuario.
+2. Logotipo de CappuCare.
+3. Iniciales del nombre de usuario.
+
+La fotografía del menú lateral se actualiza durante la sesión activa cuando se modifica el perfil.
+
+La persistencia de fotografías de perfil es local. Su transferencia entre dispositivos y la limpieza automática de imágenes antiguas no forman parte de la implementación actual.
 
 ## Endpoints principales
 
-| Método | Ruta                      | Descripción                                      |
-|--------|---------------------------|--------------------------------------------------|
-| GET    | `/api/productos`          | Consultar productos del inventario.              |
-| POST   | `/api/productos`          | Crear un producto.                               |
-| PUT    | `/api/productos/{codigo}` | Actualizar un producto existente.                |
-| DELETE | `/api/productos/{codigo}` | Eliminar un producto.                            |
-| GET    | `/api/usuarios`           | Consultar usuarios.                              |
-| POST   | `/api/sync`               | Sincronizar productos, usuarios y configuración. |
-| GET    | `/api/configuracion`      | Consultar configuración.                         |
-| POST   | `/api/configuracion`      | Guardar configuración.                           |
-| POST   | `/api/upload`             | Cargar imágenes.                                 |
-| GET    | `/api/ia/estado`          | Consultar la configuración del asistente.        |
-| POST   | `/api/ia/chat`            | Procesar consultas mediante Gemini.              |
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/productos` | Consultar productos del inventario. |
+| POST | `/api/productos` | Crear un producto. |
+| PUT | `/api/productos/{codigo}` | Actualizar un producto existente. |
+| DELETE | `/api/productos/{codigo}` | Eliminar un producto. |
+| GET | `/api/usuarios` | Consultar usuarios. |
+| POST | `/api/sync` | Sincronizar productos, usuarios y configuración. |
+| GET | `/api/configuracion` | Consultar configuración. |
+| POST | `/api/configuracion` | Guardar configuración. |
+| POST | `/api/upload` | Cargar imágenes. |
+| GET | `/api/ia/estado` | Consultar la configuración del asistente. |
+| POST | `/api/ia/chat` | Procesar consultas mediante Gemini. |
+
+El backend también conserva endpoints asociados al módulo de medicamentos. El inventario principal utiliza `/api/productos`.
 
 La documentación de los endpoints disponibles puede consultarse mediante Swagger.
 
 ## Asistente de inteligencia artificial
 
-El asistente utiliza Google Gemini para procesar consultas y generar recomendaciones relacionadas
-con el catálogo de insumos médicos.
+El asistente utiliza Google Gemini para procesar consultas y generar recomendaciones relacionadas con el catálogo de insumos médicos.
 
 La comunicación se realiza mediante el backend Spring Boot.
 
-El servicio externo puede presentar restricciones de cuota o indisponibilidad temporal debido a una
-alta demanda. El backend incorpora reintentos y un modelo alternativo para gestionar estos
-escenarios.
+El servicio externo puede presentar restricciones de cuota o indisponibilidad temporal debido a una alta demanda. El backend incorpora reintentos y un modelo alternativo para gestionar estos escenarios.
 
 ## Pruebas
 
@@ -258,11 +399,17 @@ Para ejecutar las pruebas unitarias de Android:
 
 ### Pruebas funcionales realizadas
 
+#### Inventario y sincronización
+
 - Inicio de la aplicación.
 - Conexión con Spring Boot.
 - Consulta de endpoints mediante Swagger.
 - Persistencia local de productos mediante Room.
 - Creación, consulta, edición y eliminación de productos.
+- Validación de campos obligatorios.
+- Detección de códigos duplicados.
+- Validación de precios y cantidades de stock.
+- Conservación de precios decimales.
 - Sincronización automática de productos.
 - Sincronización manual con el servidor.
 - Persistencia de productos después de reiniciar la aplicación.
@@ -272,7 +419,57 @@ Para ejecutar las pruebas unitarias de Android:
 - Actualización de fotografías de productos.
 - Visualización de fotografías sin conexión.
 - Reutilización de imágenes previamente sincronizadas.
+
+#### Autenticación y usuarios
+
+- Inicio de sesión con credenciales válidas.
+- Rechazo de credenciales incorrectas.
+- Validación de campos obligatorios.
+- Consulta de instrucciones de recuperación de contraseña.
+- Creación y edición de usuarios.
+- Detección de nombres de usuario duplicados.
+- Validación de contraseñas, correos y teléfonos.
+- Conservación de contraseña durante la edición.
+- Restablecimiento administrativo de contraseña.
+- Rechazo de la contraseña anterior después del restablecimiento.
+- Persistencia de cambios después de reiniciar.
+- Restricción de acceso al módulo de Gestión de Usuarios.
+- Protección de la cuenta principal de TI.
+- Eliminación de usuarios.
+
+#### Perfiles y solicitudes
+
+- Validación de campos del perfil.
+- Modificación de información personal.
+- Cancelación de modificaciones.
+- Persistencia de información después de reiniciar.
+- Validación del asunto y detalle de solicitudes.
+- Registro local de solicitudes.
+- Consulta de solicitudes desde el buzón de TI.
+- Actualización del estado de solicitudes.
+- Actualización del contador de solicitudes pendientes.
+- Persistencia de solicitudes y estados después de reiniciar.
+
+#### Fotografías de perfil
+
+- Selección de fotografías desde la galería.
+- Asignación de fotografías durante la creación de usuarios.
+- Modificación de fotografías existentes.
+- Persistencia de fotografías después de reiniciar.
+- Visualización de fotografías en el perfil.
+- Visualización de fotografías en el menú lateral.
+- Actualización de fotografías durante una sesión activa.
+- Visualización del logotipo cuando el usuario no tiene fotografía.
+
+#### Servicios externos
+
 - Comunicación con el asistente Gemini.
+
+### Cobertura de pruebas unitarias
+
+La ampliación de las pruebas unitarias y la medición de cobertura de la lógica de negocio forman parte de la siguiente etapa de desarrollo.
+
+Los resultados de cobertura se incorporarán una vez ejecutadas y verificadas las pruebas correspondientes.
 
 ## Preparación para la presentación
 
@@ -282,6 +479,9 @@ Para ejecutar las pruebas unitarias de Android:
 - Explicar la persistencia local y remota.
 - Demostrar los modos online y offline.
 - Explicar el funcionamiento de la sincronización.
+- Demostrar las validaciones de formularios.
+- Explicar el control de acceso según roles.
+- Demostrar la gestión de usuarios y perfiles.
 - Demostrar la integración con servicios externos.
 - Ejecutar y explicar las pruebas unitarias.
 - Demostrar los recursos nativos implementados.
@@ -304,10 +504,24 @@ Antes de realizar un commit, verificar que se excluyan:
 
 Las claves y configuraciones sensibles deben mantenerse fuera del repositorio público.
 
+### Limitaciones de seguridad
+
+CappuCare corresponde a un proyecto académico y no está preparado para un entorno de producción.
+
+La implementación actual conserva contraseñas en texto plano y la sincronización de usuarios puede transmitir estas credenciales al servidor.
+
+El control de acceso implementado en la aplicación móvil no sustituye un sistema de autenticación y autorización en el backend.
+
+Antes de utilizar la aplicación en un entorno real, se requiere implementar:
+
+- Almacenamiento seguro de contraseñas mediante hashing.
+- Autenticación y autorización en el servidor.
+- Comunicación cifrada mediante HTTPS.
+- Protección de endpoints y datos personales.
+- Un mecanismo seguro de recuperación de contraseñas.
+
+No se deben utilizar datos personales reales ni exponer públicamente el servidor mientras estas medidas no estén implementadas.
+
 ---
 
 **Proyecto académico — CappuCare**
-
-Desarrollo de Aplicaciones Móviles — DSY1105
-
-Duoc UC

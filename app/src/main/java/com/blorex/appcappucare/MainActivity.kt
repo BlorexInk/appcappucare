@@ -1,4 +1,3 @@
-
 package com.blorex.appcappucare
 
 import android.os.Bundle
@@ -193,6 +192,13 @@ fun MainAppLayout(
     val logoAppUri =
         ConfiguracionAppRepository.logoAppUri
 
+    val usuarioActual = AuthRepository.obtenerUsuarios()
+        .firstOrNull {
+            it.username.equals(usuario.username, ignoreCase = true)
+        } ?: usuario
+
+    val fotoPerfilActual = usuarioActual.fotoPerfilUrl
+
     ModalNavigationDrawer(
 
         drawerState = drawerState,
@@ -215,21 +221,29 @@ fun MainAppLayout(
 
                         Box(contentAlignment = Alignment.Center) {
 
-                            if (logoAppUri.isNotBlank()) {
+                            when {
+                                fotoPerfilActual.isNotBlank() -> {
+                                    CargarImagenProducto(
+                                        uriString = fotoPerfilActual,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
 
-                                CargarImagenProducto(
-                                    uriString = logoAppUri,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                logoAppUri.isNotBlank() -> {
+                                    CargarImagenProducto(
+                                        uriString = logoAppUri,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
 
-                            } else {
-
-                                Text(
-                                    text = usuario.username.take(2).uppercase(),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 20.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                else -> {
+                                    Text(
+                                        text = usuarioActual.username.take(2).uppercase(),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
                     }
