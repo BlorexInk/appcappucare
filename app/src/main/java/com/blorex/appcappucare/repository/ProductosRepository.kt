@@ -32,7 +32,9 @@ object ProductosRepository {
 
     private val productos = mutableStateListOf<Producto>()
 
-    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val repositoryScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    }
 
     private val operacionesMutex = Mutex()
 
@@ -451,6 +453,10 @@ object ProductosRepository {
         val modoOnline =
             sincronizarRemoto &&
                     SyncBackendRepository.modoConexion == ModoConexion.ONLINE_BACKEND
+
+        if (db == null && !modoOnline) {
+            return
+        }
 
         val baseUrl = SyncBackendRepository.servidorUrlInput
             .trim()

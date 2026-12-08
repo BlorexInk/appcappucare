@@ -465,11 +465,89 @@ Para ejecutar las pruebas unitarias de Android:
 
 - Comunicación con el asistente Gemini.
 
+
 ### Cobertura de pruebas unitarias
 
-La ampliación de las pruebas unitarias y la medición de cobertura de la lógica de negocio forman parte de la siguiente etapa de desarrollo.
+Durante el desarrollo del proyecto se implementaron pruebas unitarias para comprobar el funcionamiento de la aplicación Android y del backend Spring Boot.
 
-Los resultados de cobertura se incorporarán una vez ejecutadas y verificadas las pruebas correspondientes.
+Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los requerimientos de cada componente. La medición de cobertura se realiza mediante JaCoCo.
+
+#### Resultados generales
+
+| Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
+|---|---:|---:|---:|---:|
+| Aplicación Android | 520 | 520 | 0 | 0 |
+| SyncController | 79 | 79 | 0 | 0 |
+| MedicamentoController | 15 | 15 | 0 | 0 |
+| IaController | 39 | 39 | 0 | 0 |
+| Total | 653 | 653 | 0 | 0 |
+
+Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
+
+#### Cobertura del backend
+
+| Indicador | Cobertura |
+|---|---:|
+| Instrucciones | 93% |
+| Ramas | 85% |
+| Líneas de código | 94,5% |
+| MedicamentoController - instrucciones | 100% |
+| MedicamentoController - ramas | 100% |
+| SyncController - instrucciones | 100% |
+| SyncController - ramas | 98% |
+
+Las pruebas del backend comprueban las operaciones CRUD, validaciones de datos, sincronización, configuración, carga de imágenes y procesamiento de consultas mediante el asistente de inteligencia artificial.
+
+Las pruebas de integración con Gemini utilizan respuestas simuladas, evitando depender de una conexión real con el servicio externo durante su ejecución.
+
+#### Pruebas de la aplicación Android
+
+Las pruebas unitarias de Android abarcan los siguientes componentes:
+
+- Validadores de productos, usuarios, perfiles y solicitudes.
+- Repositorios de datos.
+- ViewModels.
+- Modelos de datos.
+- Autenticación y gestión de usuarios.
+- Gestión de inventario y stock.
+- Carrito de compras y ventas.
+- Favoritos y configuración.
+- Solicitudes de modificación de datos.
+- Eliminaciones pendientes.
+- Comunicación HTTP y sincronización.
+- Procesamiento y almacenamiento de imágenes.
+- Funciones para compartir productos.
+- Comunicación con el asistente de inteligencia artificial.
+
+#### Limitaciones de cobertura móvil
+
+El informe de cobertura de Android presenta limitaciones en el registro de instrucciones ejecutadas durante determinadas pruebas que utilizan Robolectric.
+
+Aunque las 520 pruebas se ejecutaron correctamente, el informe general registra un 8% de cobertura de instrucciones. Los cuatro validadores alcanzaron un 100% de cobertura de instrucciones y ramas, mientras que el paquete de ViewModels alcanzó un 97% de instrucciones y un 96% de ramas.
+
+Por lo tanto, no se considera acreditado todavía el 80% de cobertura de la lógica de negocio móvil.
+
+#### Generar informe de cobertura del backend
+
+Desde la raíz del repositorio:
+
+```powershell
+cd .\backend
+mvn clean verify
+Invoke-Item .\target\site\jacoco\index.html
+```
+
+#### Generar informe de cobertura de Android
+
+Desde la raíz del repositorio:
+
+```powershell
+.\gradlew.bat :app:createDebugUnitTestCoverageReport
+Invoke-Item .\app\build\reports\coverage\test\debug\index.html
+```
+
+Los informes de cobertura se generan localmente y no se incluyen en el repositorio GitHub.
+
 
 ## Preparación para la presentación
 

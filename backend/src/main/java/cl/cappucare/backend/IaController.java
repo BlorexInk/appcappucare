@@ -32,19 +32,27 @@ public class IaController {
     private static final long[] ESPERAS_MS = {1500L, 3000L};
 
     private final ObjectMapper mapper = new ObjectMapper();
-    private final HttpClient cliente = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient cliente;
+
+    public IaController() {
+        this(HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build());
+    }
+
+    IaController(HttpClient cliente) {
+        this.cliente = cliente;
+    }
 
     @GetMapping("/estado")
     public Map<String, Object> estado() {
-        String clave = System.getenv("GEMINI_API_KEY");
+        String clave = variable("GEMINI_API_KEY", "");
         return Map.of("proveedor", "gemini", "configurado", clave != null && !clave.isBlank());
     }
 
     @PostMapping("/chat")
     public ResponseEntity<Map<String, Object>> chat(@RequestBody JsonNode solicitud) {
-        String clave = System.getenv("GEMINI_API_KEY");
+        String clave = variable("GEMINI_API_KEY", "");
         if (clave == null || clave.isBlank()) {
             return error(HttpStatus.SERVICE_UNAVAILABLE, "Falta configurar GEMINI_API_KEY en Spring Boot.");
         }
@@ -231,7 +239,7 @@ public class IaController {
         return texto.toString();
     }
 
-    private String variable(String nombre, String defecto) {
+    String variable(String nombre, String defecto) {
         String valor = System.getenv(nombre);
         return valor == null || valor.isBlank() ? defecto : valor.trim();
     }

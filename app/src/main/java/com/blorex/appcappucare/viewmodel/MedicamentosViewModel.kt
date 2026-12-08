@@ -18,7 +18,7 @@ class MedicamentosViewModel(
     private val repositorio: MedicamentosRepository = MedicamentosRepository()
 ) : ViewModel() {
 
-    // Medicamento encontrado en Node.js
+    // Medicamento encontrado en el backend Spring Boot
     var medicamentoEncontrado by mutableStateOf<Medicamento?>(null)
         private set
 
@@ -63,7 +63,7 @@ class MedicamentosViewModel(
             } catch (error: IOException) {
 
                 mensajeError =
-                    "No se pudo conectar con el servidor Node.js"
+                    "No se pudo conectar con el servidor Spring Boot"
 
             } catch (error: CancellationException) {
 

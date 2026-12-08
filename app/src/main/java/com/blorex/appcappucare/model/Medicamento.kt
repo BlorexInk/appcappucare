@@ -1,7 +1,7 @@
 
 package com.blorex.appcappucare.model
 
-// Información de un medicamento registrado en Node.js
+// Información de un medicamento registrado en el backend Spring Boot
 data class Medicamento(
     val codigo: String,
     val nombre: String,

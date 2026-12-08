@@ -5,7 +5,7 @@ import com.blorex.appcappucare.model.Medicamento
 import com.blorex.appcappucare.network.ClienteMedicamentos
 import com.blorex.appcappucare.network.ApiMedicamentos
 
-// Repositorio encargado de consultar medicamentos en Node.js
+// Repositorio encargado de consultar medicamentos en el backend Spring Boot
 class MedicamentosRepository(
     private val servicio: ApiMedicamentos = ClienteMedicamentos.servicio
 ) {
