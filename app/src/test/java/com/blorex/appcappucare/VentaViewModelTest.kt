@@ -1139,4 +1139,93 @@ class VentaViewModelTest {
         assertEquals(datosPrueba.nombreComprador, venta.cliente)
         assertEquals(datosPrueba.metodoPago, venta.metodoPago)
     }
+
+    // Protecciones durante el procesamiento del pago
+
+    @Test
+    fun agregarCantidadCeroEsRechazado() {
+        assertFalse(viewModel.agregarAlCarrito(producto1, 0))
+        assertTrue(viewModel.carrito.value.isEmpty())
+    }
+
+    @Test
+    fun agregarCantidadNegativaEsRechazado() {
+        assertFalse(viewModel.agregarAlCarrito(producto1, -2))
+        assertTrue(viewModel.carrito.value.isEmpty())
+    }
+
+    @Test
+    fun noPermiteAgregarDuranteElPago() = runTest {
+        viewModel.agregarAlCarrito(producto1)
+
+        viewModel.pagarProductosConCarga(this, datosPrueba)
+        runCurrent()
+
+        assertTrue(viewModel.procesandoPago)
+        assertFalse(viewModel.agregarAlCarrito(producto2))
+        assertEquals(1, viewModel.carrito.value.size)
+
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun noPermiteEliminarDuranteElPago() = runTest {
+        viewModel.agregarAlCarrito(producto1)
+
+        viewModel.pagarProductosConCarga(this, datosPrueba)
+        runCurrent()
+
+        viewModel.eliminarDelCarrito(producto1)
+
+        assertEquals(1, viewModel.carrito.value.size)
+
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun noPermiteIncrementarDuranteElPago() = runTest {
+        viewModel.agregarAlCarrito(producto1)
+
+        viewModel.pagarProductosConCarga(this, datosPrueba)
+        runCurrent()
+
+        viewModel.incrementarCantidad(producto1)
+
+        assertEquals(1, viewModel.carrito.value.first().cantidadVendida)
+
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun noPermiteDecrementarDuranteElPago() = runTest {
+        viewModel.agregarAlCarrito(producto1, 3)
+
+        viewModel.pagarProductosConCarga(this, datosPrueba)
+        runCurrent()
+
+        viewModel.decrementarCantidad(producto1)
+
+        assertEquals(3, viewModel.carrito.value.first().cantidadVendida)
+
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun rechazaVentaSiStockCambiaDuranteLaEspera() = runTest {
+        viewModel.agregarAlCarrito(producto1, 5)
+
+        viewModel.pagarProductosConCarga(this, datosPrueba)
+        runCurrent()
+
+        assertTrue(viewModel.procesandoPago)
+
+        inventario[0] = producto1.copy(cantidadDisponible = 2)
+
+        advanceUntilIdle()
+
+        assertTrue(historialVentas.isEmpty())
+        assertEquals(2, viewModel.obtenerStockActual("MED-001"))
+        assertNotNull(viewModel.mensajeAdvertenciaStock.value)
+        assertFalse(viewModel.procesandoPago)
+    }
 }

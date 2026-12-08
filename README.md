@@ -28,6 +28,7 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 - Persistencia local de fotografías de perfil.
 - Actualización de fotografías en el menú lateral.
 - Carrito de compras y favoritos.
+- Validación del checkout, control de cantidades y stock antes de registrar ventas simuladas.
 - Historial y reportes de ventas.
 - Lectura de códigos QR.
 - Asistente de compras con inteligencia artificial integrado con Gemini.
@@ -282,7 +283,19 @@ Verifica:
 - Detalle obligatorio.
 - Longitud del detalle entre 10 y 1000 caracteres.
 
+### ValidadorCheckout
+
+Verifica el nombre del comprador, teléfono, correo electrónico, tipo de comprobante y método de pago. Para facturas exige razón social y RUT con dígito verificador válido mediante módulo 11. Para envíos a domicilio exige región, comuna y dirección.
+
+La validación del RUT es matemática y no verifica registros del SII. Los datos de despacho se validan como campos obligatorios, sin verificar domicilios reales.
+
 Los formularios muestran mensajes de validación cuando los datos ingresados no cumplen las condiciones establecidas.
+
+## Carrito y registro de ventas
+
+El carrito rechaza cantidades menores o iguales a cero y comprueba el stock disponible. Durante el procesamiento de una venta se bloquean las modificaciones del carrito y se vuelve a verificar el stock antes de registrar la operación. El indicador de procesamiento se restablece al finalizar, incluso ante errores o cancelación de la corrutina iniciada.
+
+El checkout valida los datos del comprador, comprobante, despacho y método de pago. Las ventas actualizan el inventario y el historial local. Los métodos de pago son simulados: no existe una integración real con Webpay ni una transacción atómica que abarque todas las actualizaciones de la venta.
 
 ## Gestión de perfiles
 
@@ -510,11 +523,11 @@ Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los req
 
 | Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
 |---|---:|---:|---:|---:|
-| Aplicación Android | 535 | 535 | 0 | 0 |
+| Aplicación Android | 784 | 784 | 0 | 0 |
 | SyncController | 79 | 79 | 0 | 0 |
 | MedicamentoController | 15 | 15 | 0 | 0 |
 | IaController | 39 | 39 | 0 | 0 |
-| Total | 668 | 668 | 0 | 0 |
+| Total | 917 | 917 | 0 | 0 |
 
 Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
 
@@ -538,8 +551,8 @@ Las pruebas de integración con Gemini utilizan respuestas simuladas, evitando d
 
 Las pruebas unitarias de Android abarcan los siguientes componentes:
 
-- Validadores de productos, usuarios, perfiles y solicitudes.
-- Repositorios de datos.
+- Validadores de productos, usuarios, perfiles, solicitudes y checkout.
+- Repositorios de datos, persistencia Room, entidades y DAO.
 - ViewModels.
 - Modelos de datos.
 - Autenticación y gestión de usuarios.
@@ -552,24 +565,23 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 - Procesamiento y almacenamiento de imágenes.
 - Funciones para compartir productos.
 - Comunicación con el asistente de inteligencia artificial.
-- Consulta de openFDA: 15 pruebas unitarias del repositorio mediante respuestas simuladas, incluyendo validaciones, resultados y errores HTTP y de conexión.
+- Consulta de openFDA: pruebas del repositorio, ViewModel y clientes Retrofit mediante respuestas simuladas, incluyendo validaciones, resultados y errores HTTP y de conexión.
 
-#### Limitaciones de cobertura móvil
+#### Cobertura de Android
 
-El informe de cobertura de Android presenta limitaciones en el registro de instrucciones ejecutadas durante determinadas pruebas que utilizan Robolectric.
+Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. Se ampliaron las pruebas de persistencia, sincronización, clientes HTTP, ViewModels y validadores.
 
-Aunque las 535 pruebas se ejecutaron correctamente, el informe general actualizado registra un 9% de cobertura de instrucciones y un 20% de ramas. Los cuatro validadores alcanzaron un 100% de instrucciones y ramas en la medición individual anterior. El paquete de ViewModels registra actualmente un 86% de instrucciones y un 90% de ramas; el nuevo OpenFDAViewModel no cuenta con pruebas específicas.
+Resultados del informe XML de JaCoCo del 8 de diciembre de 2026:
 
-| Paquete Android | Instrucciones | Ramas |
-|---|---:|---:|
-| Global | 9% | 20% |
-| ViewModels | 86% | 90% |
-| Repositorios API | 92% | 80% |
-| Modelos | 90% | 100% |
-| Repositorios generales | 50% | 45% |
-| Network | 33% | No aplica |
+| Métrica | Cubiertas (lógica seleccionada) | Total seleccionado | Cobertura seleccionada | Cobertura global Android |
+|---|---:|---:|---:|---:|
+| Instrucciones | 12594 | 13804 | 91,23% | 20,33% |
+| Líneas | 2376 | 2558 | 92,89% | 30,29% |
+| Ramas | 671 | 759 | 88,41% | 38,23% |
 
-Por lo tanto, no se considera acreditado todavía el 80% de cobertura de la lógica de negocio móvil.
+El cálculo seleccionado suma los contadores de los paquetes `model`, `network`, `repository`, `repository.api`, `repository.sync`, `room`, `room.dao`, `room.entities`, `utils` y `viewmodel`, bajo `com.blorex.appcappucare`. No corresponde a un promedio simple de porcentajes. Se excluyen los paquetes `ui` y el paquete principal, sin eliminar sus datos del informe global.
+
+Los cinco validadores alcanzan el 100% de instrucciones, líneas y ramas. El alcance seleccionado supera el objetivo del 80% en las tres métricas. Sin embargo, algunas decisiones funcionales permanecen en la interfaz y el paquete principal; por tanto, el resultado no equivale a una cobertura del 91,23% de toda la aplicación ni garantiza por sí solo el cumplimiento del criterio del docente.
 
 #### Generar informe de cobertura del backend
 
@@ -586,12 +598,18 @@ Invoke-Item .\target\site\jacoco\index.html
 Desde la raíz del repositorio:
 
 ```powershell
-.\gradlew.bat :app:createDebugUnitTestCoverageReport
+.\gradlew.bat :app:createDebugUnitTestCoverageReport --no-configuration-cache --no-build-cache --rerun-tasks
 Invoke-Item .\app\build\reports\coverage\test\debug\index.html
 ```
 
 Los informes de cobertura se generan localmente y no se incluyen en el repositorio GitHub.
 
+
+### Comprobación funcional final
+
+El 8 de diciembre de 2026 se completaron satisfactoriamente nueve comprobaciones de regresión informadas por el equipo: inicio de sesión, CRUD de productos, persistencia tras reinicio, sincronización con Spring Boot, carrito y stock, venta simulada e historial, usuarios y perfiles, Gemini y openFDA. La consulta de ibuprofen devolvió cinco resultados; ibuprofeno en español no obtuvo coincidencias.
+
+Estas comprobaciones manuales son independientes de las 917 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
 
 ## Preparación para la presentación
 

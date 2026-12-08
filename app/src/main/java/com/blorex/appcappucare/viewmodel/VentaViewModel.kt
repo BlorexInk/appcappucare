@@ -14,6 +14,7 @@ import com.blorex.appcappucare.repository.ProductosRepository
 import com.blorex.appcappucare.repository.VentasRepository
 import com.blorex.appcappucare.ui.carrito.DatosCheckout
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -48,6 +49,16 @@ class VentaViewModel : ViewModel() {
     }
 
     fun agregarAlCarrito(producto: Producto, cantidad: Int = 1): Boolean {
+
+        if (procesandoPago) {
+            return false
+        }
+
+        if (cantidad <= 0) {
+            mensajeAdvertenciaStock.value = "La cantidad debe ser mayor a cero."
+            return false
+        }
+
         val stockDisponible = obtenerStockActual(producto.codigo)
 
         if (stockDisponible <= 0) {
@@ -81,6 +92,7 @@ class VentaViewModel : ViewModel() {
     }
 
     fun eliminarDelCarrito(producto: Producto) {
+        if (procesandoPago) return
         val actual = carrito.value.toMutableList()
         actual.removeAll { it.producto.codigo.equals(producto.codigo, ignoreCase = true) }
         carrito.value = actual
@@ -88,6 +100,7 @@ class VentaViewModel : ViewModel() {
     }
 
     fun incrementarCantidad(producto: Producto) {
+        if (procesandoPago) return
         val stockDisponible = obtenerStockActual(producto.codigo)
         val actual = carrito.value.toMutableList()
         val ex = actual.find { it.producto.codigo.equals(producto.codigo, ignoreCase = true) }
@@ -104,6 +117,7 @@ class VentaViewModel : ViewModel() {
     }
 
     fun decrementarCantidad(producto: Producto) {
+        if (procesandoPago) return
         val actual = carrito.value.toMutableList()
         val ex = actual.find { it.producto.codigo.equals(producto.codigo, ignoreCase = true) }
 
@@ -144,17 +158,46 @@ class VentaViewModel : ViewModel() {
 
         scope.launch {
             procesandoPago = true
-            limpiarMensaje()
 
-            delay(4000)
+            try {
+                limpiarMensaje()
 
-            pagarProductosConCheckout(datos, vendedor)
-            procesandoPago = false
+                delay(4000)
+
+                pagarProductosConCheckout(datos, vendedor)
+
+            } catch (e: CancellationException) {
+                throw e
+
+            } catch (e: Exception) {
+                mensajeAdvertenciaStock.value =
+                    "Ocurrió un error al procesar la venta."
+
+            } finally {
+                procesandoPago = false
+            }
         }
     }
 
     fun pagarProductosConCheckout(datos: DatosCheckout, vendedor: Usuario? = null): Venta? {
         if (carrito.value.isEmpty()) return null
+
+        val itemInvalido = carrito.value.find { item ->
+            val stockActual = obtenerStockActual(item.producto.codigo)
+
+            item.cantidadVendida <= 0 ||
+                    stockActual <= 0 ||
+                    item.cantidadVendida > stockActual
+        }
+
+        if (itemInvalido != null) {
+            mensajeAdvertenciaStock.value =
+                "No se puede completar la venta de '${itemInvalido.producto.nombre}'. Verifica la cantidad y el stock disponible."
+
+            return null
+        }
+
+        limpiarAdvertenciaStock()
 
         val nombreCliente = datos.nombreComprador.ifBlank { cliente.value }
         val vUsername = vendedor?.username ?: "vendedor"

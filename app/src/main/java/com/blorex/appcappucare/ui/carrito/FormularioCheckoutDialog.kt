@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blorex.appcappucare.utils.ValidadorCheckout
 
 /**
  * Datos del comprador, facturación y despacho capturados en el formulario de checkout.
@@ -89,6 +90,8 @@ fun FormularioCheckoutDialog(
     var direccionEnvio by remember { mutableStateOf("Av. Providencia 1234") }
 
     var metodoPago by remember { mutableStateOf("Webpay / Transbank") }
+
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
 
     var expandirRegionDropdown by remember { mutableStateOf(false) }
     var expandirComunaDropdown by remember { mutableStateOf(false) }
@@ -342,23 +345,58 @@ fun FormularioCheckoutDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                errorValidacion?.let { mensaje ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = mensaje,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
                 Button(
                     onClick = {
-                        val datos = DatosCheckout(
-                            nombreComprador = nombreComprador.ifBlank { "Venta Mostrador" },
+                        errorValidacion = ValidadorCheckout.validar(
+                            nombreComprador = nombreComprador,
                             telefono = telefono,
                             email = email,
                             tipoComprobante = tipoComprobante,
-                            rutEmpresa = if (tipoComprobante == "Factura") rutEmpresa else "",
-                            razonSocial = if (tipoComprobante == "Factura") razonSocial else "",
+                            rutEmpresa = rutEmpresa,
+                            razonSocial = razonSocial,
                             esEnvioDomicilio = esEnvioDomicilio,
-                            regionChile = if (esEnvioDomicilio) regionSeleccionada else "",
-                            comunaChile = if (esEnvioDomicilio) comunaSeleccionada else "",
-                            direccionEnvio = if (esEnvioDomicilio) direccionEnvio else "",
+                            regionChile = regionSeleccionada,
+                            comunaChile = comunaSeleccionada,
+                            direccionEnvio = direccionEnvio,
                             metodoPago = metodoPago
                         )
-                        onConfirmarCheckout(datos)
-                        onDismiss()
+
+                        if (errorValidacion == null) {
+                            val datos = DatosCheckout(
+                                nombreComprador = nombreComprador.trim(),
+                                telefono = telefono.trim(),
+                                email = email.trim(),
+                                tipoComprobante = tipoComprobante,
+                                rutEmpresa = if (tipoComprobante == "Factura") rutEmpresa.trim() else "",
+                                razonSocial = if (tipoComprobante == "Factura") razonSocial.trim() else "",
+                                esEnvioDomicilio = esEnvioDomicilio,
+                                regionChile = if (esEnvioDomicilio) regionSeleccionada else "",
+                                comunaChile = if (esEnvioDomicilio) comunaSeleccionada else "",
+                                direccionEnvio = if (esEnvioDomicilio) direccionEnvio.trim() else "",
+                                metodoPago = metodoPago
+                            )
+
+                            onConfirmarCheckout(datos)
+                            onDismiss()
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
