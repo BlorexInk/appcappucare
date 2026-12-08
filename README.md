@@ -1,17 +1,22 @@
+
 # CappuCare
 
-**CappuCare** es una aplicación móvil Android orientada a la gestión y consulta de un catálogo de insumos médicos. Integra funciones de inventario, carrito de compras y un asistente de inteligencia artificial que ayuda a encontrar productos y obtener recomendaciones a partir del catálogo.
+**CappuCare** es una aplicación móvil Android orientada a la gestión y consulta de un catálogo de insumos médicos. Integra funciones de inventario, carrito de compras y un asistente de inteligencia artificial que permite encontrar productos y obtener recomendaciones a partir del catálogo.
+
+El proyecto utiliza Spring Boot como único backend y Room como sistema de persistencia local.
 
 ## Funcionalidades
 
 - Consulta y administración de productos del inventario.
-- Creación, edición y eliminación de productos mediante el backend.
-- Carrito de compras con opción de agregar productos recomendados.
-- Asistente de compras con IA integrado con Gemini.
-- Recomendaciones basadas en los productos del catálogo.
-- Persistencia local mediante Room y comunicación con un backend Spring Boot.
+- Creación, edición y eliminación de productos.
+- Persistencia local mediante Room y SQLite.
+- Sincronización de productos y usuarios con el servidor.
+- Modos de funcionamiento online y offline.
+- Carrito de compras.
+- Asistente de compras con inteligencia artificial integrado con Gemini.
+- Recomendaciones basadas en el catálogo de productos.
 
-El repositorio también contiene módulos y pantallas para otras funciones de la aplicación, como usuarios, favoritos, ventas y solicitudes. Su funcionamiento debe verificarse según el entorno de ejecución.
+El proyecto también incorpora módulos de usuarios, favoritos, ventas, solicitudes y lectura de códigos QR.
 
 ## Tecnologías
 
@@ -19,99 +24,208 @@ El repositorio también contiene módulos y pantallas para otras funciones de la
 | --- | --- |
 | Aplicación móvil | Android, Kotlin |
 | Interfaz | Jetpack Compose / Material 3 |
-| Persistencia local | Room |
-| Backend principal | Java 17, Spring Boot 3.3.13 |
-| API de inteligencia artificial | Google Gemini |
+| Arquitectura móvil | MVVM |
+| Persistencia local | Room / SQLite |
+| Backend | Java 17, Spring Boot 3.3.13 |
+| Base de datos del servidor | SQLite |
+| Comunicación con el servidor | API REST |
+| Documentación de API | Swagger / OpenAPI |
+| Inteligencia artificial | Google Gemini |
 | Compilación Android | Gradle |
 | Compilación backend | Maven |
 | Control de versiones | Git y GitHub |
+| Planificación | Trello |
 
 ## Estructura del repositorio
 
 ```text
-app/                 Aplicación Android
-backend-springboot/  Backend principal en Spring Boot
-backend/             Backend Node.js anterior / archivos heredados
-gradle/              Configuración de Gradle
+app/        Aplicación móvil Android
+backend/    Backend Spring Boot
+gradle/     Configuración de Gradle
+README.md   Documentación del proyecto
 ```
+
+## Arquitectura general
+
+La aplicación móvil utiliza una arquitectura MVVM, separando la interfaz de usuario, la lógica de presentación y el acceso a los datos.
+
+Spring Boot centraliza las operaciones del servidor mediante endpoints REST y utiliza SQLite para almacenar información de manera persistente.
+
+La integración con Gemini se realiza desde el backend, evitando almacenar la clave de la API directamente en la aplicación móvil.
 
 ## Requisitos
 
-- Android Studio y un emulador Android o dispositivo compatible.
-- JDK 17.
+- Android Studio.
+- Emulador Android o dispositivo físico compatible.
+- JDK 17 para el backend.
 - Maven disponible en la terminal.
 - Conexión a internet para utilizar Gemini.
-- Acceso a la configuración y a los servicios de persistencia requeridos por el backend.
-- Clave válida de la API de Gemini para activar el asistente.
+- Clave válida de la API de Gemini.
 
-## Ejecutar el backend Spring Boot
+## Ejecutar el backend
 
-Desde la raíz del repositorio, abrir PowerShell:
+Desde la raíz del repositorio, abrir PowerShell y ejecutar:
 
 ```powershell
-cd .\backend-springboot
+cd .\backend
 $env:GEMINI_API_KEY = "TU_CLAVE_DE_GEMINI"
-$env:GEMINI_MODEL = "gemini-2.5-flash-lite"
 mvn spring-boot:run
 ```
 
-> **Seguridad:** nunca subir una clave real, un archivo `.env` con secretos ni credenciales al repositorio. El archivo `.env.example`, si existe, debe contener únicamente valores de ejemplo. Las variables de entorno definidas como arriba se mantienen en la sesión actual de PowerShell.
+El servidor se ejecuta en el puerto 3000.
 
-Para comprobar la configuración del asistente, en otra terminal:
+Las variables de entorno configuradas mediante PowerShell permanecen disponibles durante la sesión actual de la terminal.
+
+### Comprobar el servidor
+
+Consultar los productos almacenados:
+
+```text
+http://localhost:3000/api/productos
+```
+
+Acceder a la documentación Swagger:
+
+```text
+http://localhost:3000/swagger-ui/index.html
+```
+
+Comprobar la configuración del asistente:
 
 ```powershell
 Invoke-RestMethod -Uri "http://localhost:3000/api/ia/estado"
 ```
 
-La respuesta `configurado: true` indica que el backend detecta la clave; no garantiza por sí sola que Gemini esté disponible.
+La respuesta `configurado: true` indica que el backend detecta la clave de Gemini, pero no garantiza la disponibilidad del servicio externo.
 
 ## Ejecutar la aplicación Android
 
 1. Abrir la carpeta raíz del repositorio en Android Studio.
 2. Esperar la sincronización de Gradle.
 3. Iniciar un emulador Android.
-4. Ejecutar la configuración **app**.
-5. Comprobar que el backend Spring Boot esté activo.
+4. Ejecutar la configuración `app`.
+5. Iniciar sesión en la aplicación.
+6. Acceder a la configuración del servidor.
+7. Seleccionar el modo de funcionamiento deseado.
 
-En el emulador Android, la dirección `http://10.0.2.2:3000` permite acceder al backend que se ejecuta en el computador anfitrión. `localhost:3000` se utiliza para probarlo desde el propio computador. En un dispositivo físico se debe configurar una dirección de red accesible.
+### Dirección del servidor
 
-## Endpoints del asistente IA
+Para acceder al backend desde el emulador Android:
+
+```text
+http://10.0.2.2:3000
+```
+
+Para acceder desde el computador:
+
+```text
+http://localhost:3000
+```
+
+En un dispositivo físico se debe configurar una dirección IP accesible desde la red local.
+
+## Modos de funcionamiento
+
+### Modo offline
+
+Permite trabajar con los datos almacenados localmente mediante Room, sin depender de una conexión permanente con el servidor.
+
+### Modo online
+
+Permite sincronizar la información local con el backend Spring Boot.
+
+Actualmente, la creación y edición de productos se reflejan en el servidor mediante la sincronización manual. La eliminación de productos se comunica directamente con el backend cuando existe conexión.
+
+## Endpoints principales
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| GET | `/api/ia/estado` | Consulta si el proveedor de IA está configurado. |
-| POST | `/api/ia/chat` | Recibe la consulta y el catálogo y devuelve una respuesta con posibles recomendaciones. |
+| GET | `/api/productos` | Consultar productos del inventario. |
+| DELETE | `/api/productos/{codigo}` | Eliminar un producto. |
+| GET | `/api/usuarios` | Consultar usuarios. |
+| POST | `/api/sync` | Sincronizar productos, usuarios y configuración. |
+| GET | `/api/configuracion` | Consultar configuración. |
+| POST | `/api/configuracion` | Guardar configuración. |
+| POST | `/api/upload` | Cargar imágenes. |
+| GET | `/api/ia/estado` | Consultar la configuración del asistente. |
+| POST | `/api/ia/chat` | Procesar consultas mediante Gemini. |
+
+La documentación de los endpoints disponibles puede consultarse mediante Swagger.
+
+## Asistente de inteligencia artificial
+
+El asistente utiliza Google Gemini para procesar consultas y generar recomendaciones relacionadas con el catálogo de insumos médicos.
+
+La comunicación se realiza mediante el backend Spring Boot.
+
+El servicio externo puede presentar restricciones de cuota o indisponibilidad temporal debido a una alta demanda. El backend incorpora reintentos y un modelo alternativo para gestionar estos escenarios.
 
 ## Pruebas
 
-Para compilar el backend:
+### Backend
+
+Para compilar el proyecto:
 
 ```powershell
-cd .\backend-springboot
+cd .\backend
 mvn clean compile
 ```
 
-Para ejecutar las pruebas del backend:
+Para ejecutar las pruebas unitarias del backend:
 
 ```powershell
 mvn test
 ```
 
-También se recomienda verificar manualmente el flujo de inventario (crear, consultar, editar y eliminar), las recomendaciones del asistente y la incorporación de productos al carrito.
+### Aplicación Android
+
+Desde la raíz del repositorio:
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+```
+
+### Pruebas funcionales
+
+- Inicio de la aplicación.
+- Conexión con Spring Boot.
+- Persistencia local de productos.
+- Sincronización con el servidor.
+- Creación, consulta, edición y eliminación de productos.
+- Comunicación con el asistente Gemini.
+- Integración de recursos nativos del dispositivo.
 
 ## Preparación para la presentación
 
-- Ejecutar Spring Boot y comprobar la conexión desde Android.
-- Demostrar el CRUD de productos.
-- Consultar al asistente IA y agregar una recomendación al carrito.
-- Ejecutar y explicar las pruebas automatizadas.
-- Mostrar la estructura del proyecto, los commits de GitHub y la planificación de Trello.
-- Generar y mostrar un APK firmado, si lo exige la evaluación.
+- Ejecutar el backend y la aplicación Android.
+- Explicar la arquitectura y estructura del proyecto.
+- Demostrar las operaciones CRUD.
+- Explicar la persistencia local y remota.
+- Demostrar la integración con servicios externos.
+- Ejecutar y explicar las pruebas unitarias.
+- Demostrar los recursos nativos implementados.
+- Mostrar los commits de GitHub y la planificación de Trello.
+- Generar y presentar el APK firmado.
 
 ## Seguridad y configuración local
 
-Antes de realizar un commit, revisar los archivos que Git va a incluir. Excluir credenciales, archivos `.env`, `local.properties`, almacenes de claves de firma (`*.jks`, `*.keystore`) y bases de datos locales con información privada. No publicar claves de Gemini ni contraseñas.
+No se deben publicar archivos que contengan información privada o credenciales.
+
+Antes de realizar un commit, verificar que se excluyan:
+
+- Archivos `.env` con credenciales.
+- Claves de la API de Gemini.
+- Archivos `local.properties`.
+- Bases de datos locales con información privada.
+- Archivos de firma `.jks` y `.keystore`.
+- Directorios de compilación generados automáticamente.
+
+Las claves y configuraciones sensibles deben mantenerse fuera del repositorio público.
 
 ---
 
 **Proyecto académico — CappuCare**
+
+Desarrollo de Aplicaciones Móviles — DSY1105
+
+Duoc UC

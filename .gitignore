@@ -1,17 +1,45 @@
+
+# Android Studio e IntelliJ IDEA
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
+.gradle/
+.kotlin/
+/.idea/caches/
+/.idea/libraries/
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+
+# Configuración local
 local.properties
-backend/.env
-backend/node_modules
+.DS_Store
+
+# Archivos de compilación Android
+build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Backend Spring Boot
+/backend/target/
+/backend/.idea/
+/backend/uploads/
+
+# Bases de datos locales
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Variables de entorno y credenciales
+.env
+.env.*
+!.env.example
+
+# Claves de firma Android
+*.jks
+*.keystore
+
+# Archivos de registro
+*.log
+node_modules/
