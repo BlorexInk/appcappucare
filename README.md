@@ -32,6 +32,8 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 - Lectura de códigos QR.
 - Asistente de compras con inteligencia artificial integrado con Gemini.
 - Recomendaciones basadas en el catálogo de productos.
+- Consulta externa de medicamentos mediante openFDA y Retrofit.
+- Uso del menú nativo de Android para compartir información de productos.
 
 ## Tecnologías
 
@@ -46,6 +48,7 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 | Comunicación con el servidor | API REST |
 | Documentación de API | Swagger / OpenAPI |
 | Inteligencia artificial | Google Gemini |
+| Consulta externa de medicamentos | openFDA / Retrofit / Gson |
 | Compilación Android | Gradle |
 | Compilación backend | Maven |
 | Control de versiones | Git y GitHub |
@@ -74,6 +77,10 @@ Las validaciones de formularios se encuentran separadas de los componentes visua
 
 La integración con Gemini se realiza desde el backend, evitando almacenar la clave de la API directamente en la aplicación móvil.
 
+La consulta de openFDA se realiza directamente desde Android mediante Retrofit, con separación entre cliente de red, repositorio, ViewModel e interfaz Compose. No requiere un segundo backend.
+
+El servidor actual corresponde a una única aplicación Spring Boot con controladores REST. La necesidad de desplegar microservicios independientes queda pendiente de aclaración con el docente.
+
 ## Requisitos
 
 - Android Studio.
@@ -81,7 +88,7 @@ La integración con Gemini se realiza desde el backend, evitando almacenar la cl
 - JDK 17 para el backend.
 - Maven 3.9 o superior.
 - Conexión a internet para descargar dependencias.
-- Conexión a internet para utilizar Gemini.
+- Conexión a internet para utilizar Gemini y openFDA.
 - Clave válida de la API de Gemini.
 
 ## Ejecutar el backend
@@ -366,6 +373,18 @@ La comunicación se realiza mediante el backend Spring Boot.
 
 El servicio externo puede presentar restricciones de cuota o indisponibilidad temporal debido a una alta demanda. El backend incorpora reintentos y un modelo alternativo para gestionar estos escenarios.
 
+## Consulta externa de medicamentos (openFDA)
+
+Desde el menú lateral se puede acceder a **Consulta de medicamentos** y buscar por nombre comercial o genérico. La aplicación consulta `https://api.fda.gov/drug/label.json` mediante Retrofit y presenta hasta cinco resultados con nombre comercial, nombre genérico, fabricante y tipo de producto, cuando están disponibles. La búsqueda de paracetamol se convierte a acetaminophen.
+
+La implementación se organiza en `ApiOpenFDA.kt`, `OpenFDARepository.kt`, `OpenFDAViewModel.kt` y `OpenFDADialog.kt`. Incluye validación de entradas, indicador de carga y manejo de errores de conexión, ausencia de resultados y respuestas HTTP. No modifica el inventario ni requiere que Spring Boot esté ejecutándose para realizar la consulta.
+
+La información corresponde a registros de Estados Unidos, principalmente en inglés, y es exclusivamente referencial. No permite verificar autorizaciones sanitarias en Chile ni tomar decisiones médicas. El servicio requiere Internet y está sujeto a disponibilidad y límites de consultas.
+
+## Recursos nativos
+
+Se comprobó en el emulador la captura de una fotografía mediante la cámara simulada, su conservación en un producto, la selección de imágenes desde la galería y la apertura del menú nativo para compartir productos. La recepción efectiva en otra aplicación no se ha verificado. La lectura QR completa en un dispositivo físico sigue pendiente de comprobación.
+
 ## Pruebas
 
 ### Backend
@@ -465,6 +484,21 @@ Para ejecutar las pruebas unitarias de Android:
 
 - Comunicación con el asistente Gemini.
 
+#### openFDA
+
+Se realizaron diez comprobaciones funcionales en el emulador, con resultados satisfactorios informados durante las pruebas:
+
+1. Búsqueda de paracetamol.
+2. Búsqueda de ibuprofen.
+3. Búsqueda de aspirin.
+4. Validación de campo vacío.
+5. Rechazo de caracteres inválidos.
+6. Búsqueda sin coincidencias.
+7. Limpieza de búsqueda y resultados.
+8. Manejo de falta de Internet.
+9. Recuperación de consultas al restablecer Internet.
+10. Cierre y reapertura de la ventana.
+
 
 ### Cobertura de pruebas unitarias
 
@@ -476,11 +510,11 @@ Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los req
 
 | Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
 |---|---:|---:|---:|---:|
-| Aplicación Android | 520 | 520 | 0 | 0 |
+| Aplicación Android | 535 | 535 | 0 | 0 |
 | SyncController | 79 | 79 | 0 | 0 |
 | MedicamentoController | 15 | 15 | 0 | 0 |
 | IaController | 39 | 39 | 0 | 0 |
-| Total | 653 | 653 | 0 | 0 |
+| Total | 668 | 668 | 0 | 0 |
 
 Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
 
@@ -518,12 +552,22 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 - Procesamiento y almacenamiento de imágenes.
 - Funciones para compartir productos.
 - Comunicación con el asistente de inteligencia artificial.
+- Consulta de openFDA: 15 pruebas unitarias del repositorio mediante respuestas simuladas, incluyendo validaciones, resultados y errores HTTP y de conexión.
 
 #### Limitaciones de cobertura móvil
 
 El informe de cobertura de Android presenta limitaciones en el registro de instrucciones ejecutadas durante determinadas pruebas que utilizan Robolectric.
 
-Aunque las 520 pruebas se ejecutaron correctamente, el informe general registra un 8% de cobertura de instrucciones. Los cuatro validadores alcanzaron un 100% de cobertura de instrucciones y ramas, mientras que el paquete de ViewModels alcanzó un 97% de instrucciones y un 96% de ramas.
+Aunque las 535 pruebas se ejecutaron correctamente, el informe general actualizado registra un 9% de cobertura de instrucciones y un 20% de ramas. Los cuatro validadores alcanzaron un 100% de instrucciones y ramas en la medición individual anterior. El paquete de ViewModels registra actualmente un 86% de instrucciones y un 90% de ramas; el nuevo OpenFDAViewModel no cuenta con pruebas específicas.
+
+| Paquete Android | Instrucciones | Ramas |
+|---|---:|---:|
+| Global | 9% | 20% |
+| ViewModels | 86% | 90% |
+| Repositorios API | 92% | 80% |
+| Modelos | 90% | 100% |
+| Repositorios generales | 50% | 45% |
+| Network | 33% | No aplica |
 
 Por lo tanto, no se considera acreditado todavía el 80% de cobertura de la lógica de negocio móvil.
 
@@ -564,7 +608,7 @@ Los informes de cobertura se generan localmente y no se incluyen en el repositor
 - Ejecutar y explicar las pruebas unitarias.
 - Demostrar los recursos nativos implementados.
 - Mostrar los commits de GitHub y la planificación de Trello.
-- Generar y presentar el APK firmado.
+- Generar y presentar el APK firmado (pendiente de coordinación grupal).
 
 ## Seguridad y configuración local
 

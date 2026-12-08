@@ -53,6 +53,7 @@ import com.blorex.appcappucare.ui.components.BurbujaAlertaFlotante
 import com.blorex.appcappucare.ui.components.CargarImagenProducto
 import com.blorex.appcappucare.ui.dashboard.DashboardNotificacionesScreen
 import com.blorex.appcappucare.ui.escaner.EscanearQrScreen
+import com.blorex.appcappucare.ui.openfda.OpenFDADialog
 import com.blorex.appcappucare.ui.favoritos.FavoritosScreen
 import com.blorex.appcappucare.ui.productos.ProductosScreen
 import com.blorex.appcappucare.ui.theme.AppcappucareTheme
@@ -64,6 +65,7 @@ import com.blorex.appcappucare.ui.usuarios.UsuariosActivosDialog
 import com.blorex.appcappucare.ui.ventas.HistorialVentasDialog
 import com.blorex.appcappucare.viewmodel.AuthViewModel
 import com.blorex.appcappucare.viewmodel.VentaViewModel
+import androidx.compose.material.icons.filled.Search
 
 import kotlinx.coroutines.launch
 
@@ -199,6 +201,8 @@ fun MainAppLayout(
 
     val fotoPerfilActual = usuarioActual.fotoPerfilUrl
 
+    var mostrarOpenFDA by remember { mutableStateOf(false) }
+
     ModalNavigationDrawer(
 
         drawerState = drawerState,
@@ -267,6 +271,24 @@ fun MainAppLayout(
                     HorizontalDivider()
 
                     Spacer(modifier = Modifier.height(16.dp))
+
+                    // Consulta externa de medicamentos
+                    NavigationDrawerItem(
+                        icon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        label = {
+                            Text("Consulta de medicamentos")
+                        },
+                        selected = false,
+                        onClick = {
+                            mostrarOpenFDA = true
+                        }
+                    )
 
                     // Alertas de stock
                     NavigationDrawerItem(
@@ -757,6 +779,15 @@ fun MainAppLayout(
         UsuariosActivosDialog(
             onDismiss = {
                 mostrarUsuariosActivos = false
+            }
+        )
+    }
+
+    // Consulta externa openFDA
+    if (mostrarOpenFDA) {
+        OpenFDADialog(
+            onDismiss = {
+                mostrarOpenFDA = false
             }
         )
     }
