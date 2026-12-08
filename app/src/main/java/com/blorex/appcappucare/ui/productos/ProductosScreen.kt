@@ -45,6 +45,9 @@ import com.blorex.appcappucare.viewmodel.ProductosViewModel
 import java.io.File
 import java.text.NumberFormat
 import java.util.*
+import com.blorex.appcappucare.utils.ImagenesLocalesUtils
+import kotlinx.coroutines.launch
+import com.blorex.appcappucare.repository.sync.SyncBackendRepository
 
 /**
  * Pantalla de Gestión de Productos / Inventario CRUD.
@@ -59,23 +62,26 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductosScreen(
-    modifier: Modifier = Modifier,
-    vm: ProductosViewModel = viewModel()
+    modifier: Modifier = Modifier, vm: ProductosViewModel = viewModel()
 ) {
     val productosList = vm.productos
 
+    val estaSincronizando = SyncBackendRepository.estaSincronizando
+
     Scaffold(
-        modifier = modifier,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { vm.abrirFormularioNuevo() },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Agregar Producto")
+        modifier = modifier, floatingActionButton = {
+            if (!estaSincronizando) {
+                FloatingActionButton(
+                    onClick = { vm.abrirFormularioNuevo() },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add, contentDescription = "Agregar Producto"
+                    )
+                }
             }
-        }
-    ) { innerPadding ->
+        }) { innerPadding ->
         Column(
             modifier = Modifier
                 .padding(innerPadding)
@@ -108,6 +114,21 @@ fun ProductosScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+            if (estaSincronizando) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Sincronizando inventario. Espere un momento...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             // Search Bar
             OutlinedTextField(
@@ -139,17 +160,15 @@ fun ProductosScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(
-                        items = productosList,
-                        key = { it.codigo }
-                    ) { producto ->
+                        items = productosList, key = { it.codigo }) { producto ->
                         ProductoCard(
                             producto = producto,
                             onEditar = { vm.abrirFormularioEditar(producto) },
-                            onEliminar = { vm.solicitarEliminacion(producto) }
+                            onEliminar = { vm.solicitarEliminacion(producto) },
+                            accionesHabilitadas = !estaSincronizando
                         )
                     }
                 }
@@ -158,7 +177,7 @@ fun ProductosScreen(
     }
 
     // Dialogs
-    if (vm.mostrarDialogoFormulario) {
+    if (vm.mostrarDialogoFormulario && !estaSincronizando) {
         FormularioProductoDialog(
             productoEdicion = vm.productoEnEdicion,
             mensajeError = vm.mensajeError,
@@ -181,11 +200,10 @@ fun ProductosScreen(
                     ProductosRepository.agregarProducto(prod)
                 }
                 vm.cerrarFormulario()
-            }
-        )
+            })
     }
 
-    if (vm.mostrarDialogoEliminar) {
+    if (vm.mostrarDialogoEliminar && !estaSincronizando) {
         vm.productoAEliminar?.let { prod ->
             AlertDialog(
                 onDismissRequest = { vm.cancelarEliminacion() },
@@ -203,8 +221,7 @@ fun ProductosScreen(
                     OutlinedButton(onClick = { vm.cancelarEliminacion() }) {
                         Text("Cancelar")
                     }
-                }
-            )
+                })
         }
     }
 }
@@ -214,7 +231,8 @@ fun ProductosScreen(
 fun ProductoCard(
     producto: Producto,
     onEditar: () -> Unit,
-    onEliminar: () -> Unit
+    onEliminar: () -> Unit,
+    accionesHabilitadas: Boolean = true
 ) {
     val context = LocalContext.current
     val formatoMoneda = NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
@@ -223,8 +241,7 @@ fun ProductoCard(
     val primeraImagen = producto.imagenes.firstOrNull() ?: ""
 
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
     ) {
         Row(
             modifier = Modifier
@@ -233,10 +250,12 @@ fun ProductoCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CargarImagenProducto(
-                uriString = primeraImagen,
-                modifier = Modifier
+                uriString = primeraImagen, modifier = Modifier
                     .size(52.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp))
+                    .background(
+                        MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(8.dp)
+                    )
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -280,14 +299,18 @@ fun ProductoCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onEditar) {
+                IconButton(
+                    onClick = onEditar, enabled = accionesHabilitadas
+                ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Editar Producto",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onEliminar) {
+                IconButton(
+                    onClick = onEliminar, enabled = accionesHabilitadas
+                ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Eliminar Producto",
@@ -314,10 +337,7 @@ fun EstadoStockBadge(estado: EstadoStock) {
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Text(
-            text = label,
-            color = textColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+            text = label, color = textColor, fontSize = 11.sp, fontWeight = FontWeight.Bold
         )
     }
 }
@@ -331,26 +351,54 @@ fun FormularioProductoDialog(
     onGuardar: (codigo: String, nombre: String, descripcion: String, valor: Double, cantidad: Int, unidad: String, min: Int, imagenes: List<String>) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var nombre by remember { mutableStateOf(productoEdicion?.nombre ?: "") }
     var codigo by remember { mutableStateOf(productoEdicion?.codigo ?: "") }
     var descripcion by remember { mutableStateOf(productoEdicion?.descripcion ?: "") }
-    var valorText by remember { mutableStateOf(productoEdicion?.valor?.toInt()?.toString() ?: "1500") }
-    var cantidadText by remember { mutableStateOf(productoEdicion?.cantidadDisponible?.toString() ?: "20") }
+    var valorText by remember {
+        mutableStateOf(
+            productoEdicion?.valor?.toInt()?.toString() ?: "1500"
+        )
+    }
+    var cantidadText by remember {
+        mutableStateOf(
+            productoEdicion?.cantidadDisponible?.toString() ?: "20"
+        )
+    }
     var unidadMedida by remember { mutableStateOf(productoEdicion?.unidadMedida ?: "un") }
-    var nivelMinimoText by remember { mutableStateOf(productoEdicion?.nivelMinimo?.toString() ?: "10") }
+    var nivelMinimoText by remember {
+        mutableStateOf(
+            productoEdicion?.nivelMinimo?.toString() ?: "10"
+        )
+    }
     var imagenesList by remember { mutableStateOf(productoEdicion?.imagenes ?: emptyList()) }
 
     var fotoTempUri by remember { mutableStateOf<Uri?>(null) }
 
     val esEdicion = productoEdicion != null
 
+
     // Launcher para Galería de fotos del teléfono
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null && imagenesList.size < 4) {
-            imagenesList = imagenesList + uri.toString()
+            scope.launch {
+                val imagenLocal = ImagenesLocalesUtils.guardarImagenLocal(
+                    context = context, uriString = uri.toString()
+                )
+
+                if (imagenLocal != null && imagenesList.size < 4) {
+                    imagenesList = imagenesList + imagenLocal
+                } else if (imagenLocal == null) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "No se pudo guardar la fotografía",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
@@ -365,12 +413,12 @@ fun FormularioProductoDialog(
 
     fun ejecutarAperturaCamara() {
         try {
-            val imagenesDir = File(context.filesDir, "imagenes_productos").apply { if (!exists()) mkdirs() }
-            val tempFile = File.createTempFile("prod_${System.currentTimeMillis()}_", ".jpg", imagenesDir)
+            val imagenesDir =
+                File(context.filesDir, "imagenes_productos").apply { if (!exists()) mkdirs() }
+            val tempFile =
+                File.createTempFile("prod_${System.currentTimeMillis()}_", ".jpg", imagenesDir)
             val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                tempFile
+                context, "${context.packageName}.fileprovider", tempFile
             )
             fotoTempUri = uri
             cameraLauncher.launch(uri)
@@ -402,8 +450,7 @@ fun FormularioProductoDialog(
         title = { Text(if (esEdicion) "Editar Producto" else "Nuevo Producto") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (mensajeError != null) {
                     Text(
@@ -504,7 +551,11 @@ fun FormularioProductoDialog(
                                 onClick = { solicitarCamara() },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(
+                                    Icons.Default.PhotoCamera,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Tomar Foto", fontSize = 10.sp)
                             }
@@ -514,7 +565,11 @@ fun FormularioProductoDialog(
                                 onClick = { galleryLauncher.launch("image/*") },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(
+                                    Icons.Default.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Galería", fontSize = 10.sp)
                             }
@@ -531,10 +586,12 @@ fun FormularioProductoDialog(
                         itemsIndexed(imagenesList) { index, imgUri ->
                             Box {
                                 CargarImagenProducto(
-                                    uriString = imgUri,
-                                    modifier = Modifier
+                                    uriString = imgUri, modifier = Modifier
                                         .size(54.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
                                 )
                                 Surface(
                                     color = Color.Red,
@@ -546,10 +603,14 @@ fun FormularioProductoDialog(
                                             val mutable = imagenesList.toMutableList()
                                             mutable.removeAt(index)
                                             imagenesList = mutable
-                                        }
-                                ) {
+                                        }) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Close, contentDescription = "Quitar", tint = Color.White, modifier = Modifier.size(12.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Quitar",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
                                     }
                                 }
                             }
@@ -563,7 +624,9 @@ fun FormularioProductoDialog(
                 val valNum = valorText.toDoubleOrNull() ?: 0.0
                 val cant = cantidadText.toIntOrNull() ?: 0
                 val min = nivelMinimoText.toIntOrNull() ?: 0
-                onGuardar(codigo, nombre, descripcion, valNum, cant, unidadMedida, min, imagenesList)
+                onGuardar(
+                    codigo, nombre, descripcion, valNum, cant, unidadMedida, min, imagenesList
+                )
             }) {
                 Text(if (esEdicion) "Actualizar" else "Guardar")
             }
@@ -572,6 +635,5 @@ fun FormularioProductoDialog(
             OutlinedButton(onClick = onDismiss) {
                 Text("Cancelar")
             }
-        }
-    )
+        })
 }

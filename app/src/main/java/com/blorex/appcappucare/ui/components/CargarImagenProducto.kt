@@ -19,14 +19,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.blorex.appcappucare.utils.ImagenesLocalesUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Componente Composable encargado de cargar y renderizar de forma segura fotos seleccionadas
- * desde la Galería del dispositivo (URIs `content://` o `file://`), desde la carpeta de Assets (`asset://`) o URLs remotas.
+ * Componente encargado de cargar imágenes locales,
+ * recursos Assets y fotografías remotas del servidor.
  *
- * @param uriString URI o ruta de la imagen.
- * @param modifier Modificador de diseño.
- * @param contentDescription Descripción de accesibilidad.
+ * Las imágenes remotas se almacenan internamente
+ * para permitir su visualización sin conexión.
  */
 @Composable
 fun CargarImagenProducto(
@@ -35,63 +38,105 @@ fun CargarImagenProducto(
     contentDescription: String? = null
 ) {
     val context = LocalContext.current
-    var imageBitmap by remember(uriString) { mutableStateOf<ImageBitmap?>(null) }
-    var errorCarga by remember(uriString) { mutableStateOf(false) }
+
+    var imageBitmap by remember(uriString) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+
+    var errorCarga by remember(uriString) {
+        mutableStateOf(false)
+    }
 
     LaunchedEffect(uriString) {
+
         if (uriString.isBlank()) {
             errorCarga = true
             return@LaunchedEffect
         }
 
         try {
-            if (uriString.startsWith("asset://") || uriString.startsWith("assets/")) {
-                val assetPath = uriString.removePrefix("asset://").removePrefix("assets/")
-                val inputStream = context.assets.open(assetPath)
-                val bitmap = BitmapFactory.decodeStream(inputStream)
-                inputStream.close()
-                if (bitmap != null) {
-                    imageBitmap = bitmap.asImageBitmap()
-                    errorCarga = false
-                } else {
-                    errorCarga = true
-                }
-            } else if (uriString.startsWith("content://") || uriString.startsWith("file://")) {
-                val uri = Uri.parse(uriString)
-                val inputStream = context.contentResolver.openInputStream(uri)
-                if (inputStream != null) {
-                    val bitmap = BitmapFactory.decodeStream(inputStream)
-                    inputStream.close()
-                    if (bitmap != null) {
-                        imageBitmap = bitmap.asImageBitmap()
-                        errorCarga = false
-                    } else {
-                        errorCarga = true
+            val bitmap = withContext(Dispatchers.IO) {
+
+                when {
+
+                    // Fotografías remotas con almacenamiento local
+                    uriString.startsWith("http://") ||
+                            uriString.startsWith("https://") -> {
+
+                        val archivo =
+                            ImagenesLocalesUtils.obtenerImagenRemota(
+                                context = context,
+                                url = uriString
+                            )
+
+                        archivo?.let {
+                            BitmapFactory.decodeFile(it.absolutePath)
+                        }
                     }
-                } else {
-                    errorCarga = true
+
+                    // Imágenes incluidas en Assets
+                    uriString.startsWith("asset://") ||
+                            uriString.startsWith("assets/") -> {
+
+                        val assetPath = uriString
+                            .removePrefix("asset://")
+                            .removePrefix("assets/")
+
+                        context.assets.open(assetPath).use {
+                            BitmapFactory.decodeStream(it)
+                        }
+                    }
+
+                    // Fotografías de cámara y almacenamiento local
+                    uriString.startsWith("content://") ||
+                            uriString.startsWith("file://") -> {
+
+                        context.contentResolver
+                            .openInputStream(Uri.parse(uriString))
+                            ?.use {
+                                BitmapFactory.decodeStream(it)
+                            }
+                    }
+
+                    else -> null
                 }
-            } else {
-                errorCarga = true
             }
+
+            imageBitmap = bitmap?.asImageBitmap()
+            errorCarga = bitmap == null
+
+        } catch (e: CancellationException) {
+            throw e
+
         } catch (e: Exception) {
             errorCarga = true
+
+            android.util.Log.e(
+                "CappuCareImagenes",
+                "Error al cargar imagen: $uriString",
+                e
+            )
         }
     }
 
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.secondaryContainer),
+        modifier = modifier.background(
+            MaterialTheme.colorScheme.secondaryContainer
+        ),
         contentAlignment = Alignment.Center
     ) {
         if (imageBitmap != null && !errorCarga) {
+
             Image(
                 bitmap = imageBitmap!!,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+
         } else {
-            // Icono / Marcador de posición por defecto
+
+            // Icono predeterminado cuando no hay fotografía
             Icon(
                 imageVector = Icons.Default.MedicalServices,
                 contentDescription = contentDescription,

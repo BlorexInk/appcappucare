@@ -36,16 +36,89 @@ data class ResultadoSync(
  * y sincronización bidireccional JSON de productos, usuarios y configuración entre la app Android y el Servidor Backend REST API.
  */
 object HttpSyncClient {
+    suspend fun guardarProductoServidor(
+        baseUrl: String,
+        producto: Producto,
+        esEdicion: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val base = baseUrl.trim().trimEnd('/')
+            val codigo = android.net.Uri.encode(producto.codigo)
+
+            val url = if (esEdicion) {
+                URL("$base/api/productos/$codigo")
+            } else {
+                URL("$base/api/productos")
+            }
+
+            val conexion = url.openConnection() as HttpURLConnection
+
+            try {
+                conexion.requestMethod = if (esEdicion) "PUT" else "POST"
+                conexion.setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=UTF-8"
+                )
+                conexion.setRequestProperty("Accept", "application/json")
+                conexion.connectTimeout = 10000
+                conexion.readTimeout = 10000
+                conexion.doOutput = true
+
+                val json = JSONObject().apply {
+                    put("codigo", producto.codigo)
+                    put("nombre", producto.nombre)
+                    put("descripcion", producto.descripcion)
+                    put("valor", producto.valor)
+                    put("cantidadDisponible", producto.cantidadDisponible)
+                    put("unidadMedida", producto.unidadMedida)
+                    put("nivelMinimo", producto.nivelMinimo)
+                    put("estadoStock", producto.estadoStock.name)
+                    put("imagenes", JSONArray(producto.imagenes))
+                }
+
+                conexion.outputStream.use { salida ->
+                    salida.write(
+                        json.toString().toByteArray(Charsets.UTF_8)
+                    )
+                }
+
+                val respuesta = conexion.responseCode
+
+                if (respuesta !in 200..299) {
+                    android.util.Log.e(
+                        "CappuCareSync",
+                        "Error HTTP $respuesta al guardar ${producto.codigo}"
+                    )
+                }
+
+                respuesta in 200..299
+
+            } finally {
+                conexion.disconnect()
+            }
+
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "CappuCareSync",
+                "Error al guardar producto en Spring Boot",
+                e
+            )
+            false
+        }
+    }
+
 
     suspend fun eliminarProductoServidor(
         baseUrl: String,
         codigo: String
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val url = URL(
-                "${baseUrl.trimEnd('/')}/api/productos/${java.net.URLEncoder.encode(codigo, "UTF-8")}"
-            )
+            val base = baseUrl.trim().trimEnd('/')
+            val codigoSeguro = Uri.encode(codigo)
 
+            val url = URL("$base/api/productos/$codigoSeguro")
             val conexion = url.openConnection() as HttpURLConnection
 
             try {
@@ -53,11 +126,22 @@ object HttpSyncClient {
                 conexion.connectTimeout = 10000
                 conexion.readTimeout = 10000
 
-                conexion.responseCode in 200..299
+                val respuesta = conexion.responseCode
+
+                respuesta in 200..299 || respuesta == 404
+
             } finally {
                 conexion.disconnect()
             }
+
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            android.util.Log.e(
+                "CappuCareSync",
+                "Error al eliminar producto del servidor",
+                e
+            )
             false
         }
     }
@@ -74,32 +158,85 @@ object HttpSyncClient {
         context: Context,
         baseUrl: String = "http://10.0.2.2:3000"
     ): ResultadoSync = withContext(Dispatchers.IO) {
+
         try {
-            val todosLosProductos = ProductosRepository.getProductosFicticios()
+            val todosLosProductos = withContext(Dispatchers.Main) {
+                ProductosRepository.getProductosFicticios().toList()
+            }
+
+            val pendientes =
+                EliminacionesPendientesRepository.obtenerPendientes(context)
+
+            for (codigo in pendientes) {
+
+                if (todosLosProductos.any {
+                        it.codigo.equals(codigo, ignoreCase = true)
+                    }) {
+                    continue
+                }
+
+                val eliminado = eliminarProductoServidor(
+                    baseUrl = baseUrl,
+                    codigo = codigo
+                )
+
+                if (!eliminado) {
+                    return@withContext ResultadoSync(
+                        exitoso = false,
+                        mensaje = "No se pudo completar la eliminación pendiente: $codigo"
+                    )
+                }
+
+                if (!EliminacionesPendientesRepository.quitar(context, codigo)) {
+                    return@withContext ResultadoSync(
+                        exitoso = false,
+                        mensaje = "No se pudo actualizar el registro de eliminaciones."
+                    )
+                }
+            }
+
             val todosLosUsuarios = AuthRepository.obtenerUsuarios()
             val productosProcesados = mutableListOf<Producto>()
 
-            // 1. Subir imágenes locales (content://) al servidor Backend
+
+// 1. Subir imágenes locales al servidor Backend
             for (prod in todosLosProductos) {
+
                 val imagenesActualizadas = mutableListOf<String>()
 
                 for (imgUriStr in prod.imagenes) {
-                    if (imgUriStr.startsWith("content://") || imgUriStr.startsWith("file://")) {
-                        val serverUrlFoto = subirImagenBinariaServidor(context, baseUrl, imgUriStr)
-                        if (serverUrlFoto != null) {
-                            imagenesActualizadas.add(serverUrlFoto)
-                        } else {
-                            imagenesActualizadas.add(imgUriStr)
+
+                    if (imgUriStr.startsWith("content://") ||
+                        imgUriStr.startsWith("file://")
+                    ) {
+
+                        val serverUrlFoto = subirImagenBinariaServidor(
+                            context,
+                            baseUrl,
+                            imgUriStr
+                        )
+
+                        if (serverUrlFoto == null) {
+                            return@withContext ResultadoSync(
+                                exitoso = false,
+                                mensaje = "No se pudo sincronizar la fotografía de ${prod.nombre}. Los datos locales se conservaron."
+                            )
                         }
+
+                        imagenesActualizadas.add(serverUrlFoto)
+
                     } else {
                         imagenesActualizadas.add(imgUriStr)
                     }
                 }
 
-                val prodActualizado = prod.copy(imagenes = imagenesActualizadas)
+                val prodActualizado = prod.copy(
+                    imagenes = imagenesActualizadas
+                )
+
                 productosProcesados.add(prodActualizado)
-                ProductosRepository.actualizarProducto(prodActualizado)
             }
+
 
             // 2. Transmitir catálogo completo de productos y usuarios en JSON
             val jsonPayload = JSONObject()
@@ -179,17 +316,24 @@ object HttpSyncClient {
                     val arrayRespuestaUsers = jsonResponse.getJSONArray("usuarios")
                     for (i in 0 until arrayRespuestaUsers.length()) {
                         val item = arrayRespuestaUsers.getJSONObject(i)
-                        val emailAjustado = item.optString("email", "blorexink@gmail.com").ifBlank { "blorexink@gmail.com" }
+                        val emailAjustado = item.optString("email", "blorexink@gmail.com")
+                            .ifBlank { "blorexink@gmail.com" }
                         val uServidor = Usuario(
                             username = item.getString("username"),
                             password = item.optString("password", "1234"),
-                            nombreCompleto = item.optString("nombreCompleto", item.getString("username")),
+                            nombreCompleto = item.optString(
+                                "nombreCompleto",
+                                item.getString("username")
+                            ),
                             rol = item.optString("rol", "Vendedor"),
                             categoriaCargo = item.optString("categoriaCargo", "Ventas y Mostrador"),
                             email = emailAjustado,
                             telefono = item.optString("telefono", ""),
                             direccion = item.optString("direccion", ""),
-                            ubicacionBodega = item.optString("ubicacionBodega", "Bodega Central XXXX"),
+                            ubicacionBodega = item.optString(
+                                "ubicacionBodega",
+                                "Bodega Central XXXX"
+                            ),
                             fotoPerfilUrl = item.optString("fotoPerfilUrl", ""),
                             fechaRegistro = item.optString("fechaRegistro", "20/10/2026"),
                             horaInicioSesion = item.optString("horaInicioSesion", "Sesión Inactiva")
@@ -201,8 +345,10 @@ object HttpSyncClient {
                 // 7. Descargar y aplicar la configuración global de colores y marca fijada por TI en el HILO PRINCIPAL (Main Thread)
                 if (jsonResponse.has("configuracion")) {
                     val cfgRes = jsonResponse.getJSONObject("configuracion")
-                    val logoRemoto = if (cfgRes.has("logoAppUri")) cfgRes.getString("logoAppUri") else null
-                    val gamaStrRemota = if (cfgRes.has("gamaColor")) cfgRes.getString("gamaColor") else null
+                    val logoRemoto =
+                        if (cfgRes.has("logoAppUri")) cfgRes.getString("logoAppUri") else null
+                    val gamaStrRemota =
+                        if (cfgRes.has("gamaColor")) cfgRes.getString("gamaColor") else null
 
                     withContext(Dispatchers.Main) {
                         if (!logoRemoto.isNullOrBlank()) {
@@ -230,95 +376,196 @@ object HttpSyncClient {
             } else {
                 ResultadoSync(
                     exitoso = false,
-                    mensaje = "Error del servidor Backend (Código HTTP $responseCode). Verifica que el servidor /backend/server.js esté ejecutándose."
+                    mensaje = "Error del servidor Spring Boot (Código HTTP $responseCode). Verifica que el backend esté ejecutándose."
                 )
             }
         } catch (e: Exception) {
             ResultadoSync(
                 exitoso = false,
-                mensaje = "No se pudo conectar con el Servidor Backend (${e.localizedMessage ?: "Conexión rechazada"}). Asegúrate de ejecutar 'npm start' en la carpeta /backend/."
+                mensaje = "No se pudo conectar con Spring Boot (${e.localizedMessage ?: "Conexión rechazada"}). Asegúrate de ejecutar 'mvn spring-boot:run' en la carpeta /backend/."
             )
         }
     }
 
     /** Transmite una foto local al endpoint Multipart /api/upload del servidor. */
-    private fun subirImagenBinariaServidor(
+
+    /**
+     * Sube una fotografía local al servidor y conserva
+     * su URL para evitar futuras subidas duplicadas.
+     */
+    @Synchronized
+    internal fun subirImagenBinariaServidor(
         context: Context,
         baseUrl: String,
         uriString: String
     ): String? {
+
+        val base = baseUrl.trim().trimEnd('/')
+
+        val preferencias = context.applicationContext
+            .getSharedPreferences(
+                "cappucare_imagenes_sincronizadas",
+                Context.MODE_PRIVATE
+            )
+
+        val clave = "$base|$uriString"
+
+        // Comprobar si la fotografía ya fue subida
+        val urlGuardada = preferencias.getString(clave, null)
+
+        if (!urlGuardada.isNullOrBlank()) {
+
+            var comprobacion: HttpURLConnection? = null
+
+            try {
+                comprobacion = URL(urlGuardada)
+                    .openConnection() as HttpURLConnection
+
+                comprobacion.requestMethod = "GET"
+                comprobacion.connectTimeout = 5000
+                comprobacion.readTimeout = 5000
+
+                if (comprobacion.responseCode in 200..299) {
+                    return urlGuardada
+                }
+
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "CappuCareSync",
+                    "No se pudo comprobar la fotografía remota",
+                    e
+                )
+            } finally {
+                comprobacion?.disconnect()
+            }
+        }
+
         val boundary = "Boundary-${UUID.randomUUID()}"
         val lineEnd = "\r\n"
         val twoHyphens = "--"
 
+        var conexion: HttpURLConnection? = null
+
         try {
             val uri = Uri.parse(uriString)
-            val inputStream = context.contentResolver.openInputStream(uri) ?: return null
 
-            val url = URL("$baseUrl/api/upload")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Connection", "Keep-Alive")
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-                doOutput = true
-                doInput = true
-                connectTimeout = 8000
-                readTimeout = 8000
-            }
+            val entrada = context.contentResolver
+                .openInputStream(uri) ?: return null
 
-            DataOutputStream(conn.outputStream).use { dos ->
-                dos.writeBytes(twoHyphens + boundary + lineEnd)
-                dos.writeBytes("Content-Disposition: form-data; name=\"imagen\"; filename=\"foto_galeria.jpg\"$lineEnd")
-                dos.writeBytes("Content-Type: image/jpeg$lineEnd$lineEnd")
+            entrada.use { inputStream ->
 
-                val buffer = ByteArray(4096)
-                var bytesRead: Int
-                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                    dos.write(buffer, 0, bytesRead)
+                conexion = URL("$base/api/upload")
+                    .openConnection() as HttpURLConnection
+
+                val conn = conexion!!
+
+                conn.requestMethod = "POST"
+
+                conn.setRequestProperty(
+                    "Content-Type",
+                    "multipart/form-data; boundary=$boundary"
+                )
+
+                conn.doOutput = true
+                conn.doInput = true
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+
+                DataOutputStream(conn.outputStream).use { dos ->
+
+                    dos.writeBytes(
+                        twoHyphens + boundary + lineEnd
+                    )
+
+                    dos.writeBytes(
+                        "Content-Disposition: form-data; " +
+                                "name=\"imagen\"; " +
+                                "filename=\"foto_galeria.jpg\"$lineEnd"
+                    )
+
+                    dos.writeBytes(
+                        "Content-Type: image/jpeg$lineEnd$lineEnd"
+                    )
+
+                    inputStream.copyTo(dos)
+
+                    dos.writeBytes(lineEnd)
+
+                    dos.writeBytes(
+                        twoHyphens + boundary +
+                                twoHyphens + lineEnd
+                    )
+
+                    dos.flush()
                 }
-                dos.writeBytes(lineEnd)
-                dos.writeBytes(twoHyphens + boundary + twoHyphens + lineEnd)
-                dos.flush()
+
+                if (conn.responseCode in 200..299) {
+
+                    val respuesta = conn.inputStream
+                        .bufferedReader()
+                        .use { it.readText() }
+
+                    val json = JSONObject(respuesta)
+                    val urlRemota = json.optString("url")
+
+                    if (urlRemota.startsWith("http://") ||
+                        urlRemota.startsWith("https://")
+                    ) {
+
+                        preferencias.edit()
+                            .putString(clave, urlRemota)
+                            .apply()
+
+                        return urlRemota
+                    }
+                }
             }
 
-            inputStream.close()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
 
-            if (conn.responseCode in 200..299) {
-                val response = conn.inputStream.bufferedReader().use(BufferedReader::readText)
-                val json = JSONObject(response)
-                return if (json.has("url")) json.getString("url") else null
-            }
         } catch (e: Exception) {
-            // Silencioso
+
+            android.util.Log.e(
+                "CappuCareSync",
+                "Error al subir fotografía al servidor",
+                e
+            )
+
+        } finally {
+            conexion?.disconnect()
         }
+
         return null
     }
 
+
     /** Envía la configuración de marca (logo y gama de colores) directamente al Servidor Backend. */
-    suspend fun enviarConfiguracionAlServidor(baseUrl: String = "http://10.0.2.2:3000"): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val url = URL("$baseUrl/api/configuracion")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                doOutput = true
-                connectTimeout = 8000
-                readTimeout = 8000
-            }
+    suspend fun enviarConfiguracionAlServidor(baseUrl: String = "http://10.0.2.2:3000"): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = URL("$baseUrl/api/configuracion")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    doOutput = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
 
-            val json = JSONObject().apply {
-                put("logoAppUri", ConfiguracionAppRepository.logoAppUri)
-                put("gamaColor", ConfiguracionAppRepository.gamaColorSeleccionada.name)
-            }
+                val json = JSONObject().apply {
+                    put("logoAppUri", ConfiguracionAppRepository.logoAppUri)
+                    put("gamaColor", ConfiguracionAppRepository.gamaColorSeleccionada.name)
+                }
 
-            DataOutputStream(conn.outputStream).use { os ->
-                os.write(json.toString().toByteArray(Charsets.UTF_8))
-                os.flush()
-            }
+                DataOutputStream(conn.outputStream).use { os ->
+                    os.write(json.toString().toByteArray(Charsets.UTF_8))
+                    os.flush()
+                }
 
-            return@withContext (conn.responseCode in 200..299)
-        } catch (e: Exception) {
-            return@withContext false
+                return@withContext (conn.responseCode in 200..299)
+            } catch (e: Exception) {
+                return@withContext false
+            }
         }
-    }
 }

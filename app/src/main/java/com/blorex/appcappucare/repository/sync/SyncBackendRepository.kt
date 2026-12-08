@@ -4,60 +4,76 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.blorex.appcappucare.repository.ProductosRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * Modos de conexión y origen de datos soportados por el sistema AppCappuCare.
- */
 enum class ModoConexion {
-    /** Modo Offline: Lectura y escritura directa en la base de datos local Room / SQLite. */
     OFFLINE_ROOM,
-
-    /** Modo Online: Sincronización automática de cambios con el servidor Backend REST / Firebase. */
     ONLINE_BACKEND
 }
 
-/**
- * Repositorio y gestor de sincronización entre la base de datos local (Room/SQLite)
- * y la base de datos remota del servidor Backend.
- */
 object SyncBackendRepository {
 
-    /** Modo de operación actual (Offline Room por defecto). */
-    var modoConexion by mutableStateOf(ModoConexion.OFFLINE_ROOM)
+    var modoConexion by mutableStateOf(
+        ModoConexion.OFFLINE_ROOM
+    )
 
-    /** URL configurable del servidor Backend (Por defecto 10.0.2.2:3000 para Android Emulator). */
-    var servidorUrlInput by mutableStateOf("http://10.0.2.2:3000")
+    var servidorUrlInput by mutableStateOf(
+        "http://10.0.2.2:3000"
+    )
 
-    /** Indica si hay un proceso de sincronización en ejecución. */
     var estaSincronizando by mutableStateOf(false)
         private set
 
-    /** Registro de fecha y resultado del último intento de sincronización. */
     var ultimoMensajeSincronizacion by mutableStateOf<String?>(null)
 
-    /**
-     * Ejecuta el proceso de sincronización real entre la base de datos local y el servidor Backend.
-     * Transmite las imágenes de la galería del teléfono y el archivo de base de datos en JSON.
-     *
-     * @param context Contexto de la aplicación.
-     * @param scope Scope para corrutinas en segundo plano.
-     */
-    fun sincronizarConServidorBackend(context: Context, scope: CoroutineScope) {
+    fun sincronizarConServidorBackend(
+        context: Context,
+        scope: CoroutineScope
+    ) {
         if (estaSincronizando) return
 
+        estaSincronizando = true
+
+        val baseUrl = servidorUrlInput.trim().trimEnd('/')
+
         scope.launch {
-            estaSincronizando = true
-            ultimoMensajeSincronizacion = "Conectando y transmitiendo imágenes y productos al servidor..."
+            try {
+                ultimoMensajeSincronizacion =
+                    "Esperando operaciones pendientes..."
 
-            val resultado = HttpSyncClient.procesarSincronizacionCompleta(
-                context = context,
-                baseUrl = servidorUrlInput.trim().removeSuffix("/")
-            )
+                val resultado =
+                    ProductosRepository.ejecutarOperacionExclusiva {
 
-            ultimoMensajeSincronizacion = resultado.mensaje
-            estaSincronizando = false
+                        ultimoMensajeSincronizacion =
+                            "Sincronizando productos, imágenes y eliminaciones pendientes..."
+
+                        HttpSyncClient.procesarSincronizacionCompleta(
+                            context = context.applicationContext,
+                            baseUrl = baseUrl
+                        )
+                    }
+
+                ultimoMensajeSincronizacion = resultado.mensaje
+
+            } catch (e: CancellationException) {
+                throw e
+
+            } catch (e: Exception) {
+                ultimoMensajeSincronizacion =
+                    "Error durante la sincronización: ${e.localizedMessage}"
+
+                android.util.Log.e(
+                    "CappuCareSync",
+                    "Error de sincronización",
+                    e
+                )
+
+            } finally {
+                estaSincronizando = false
+            }
         }
     }
 }
