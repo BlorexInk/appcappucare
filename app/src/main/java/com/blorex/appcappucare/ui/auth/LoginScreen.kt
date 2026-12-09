@@ -226,7 +226,7 @@ fun LoginScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Ingresa tu usuario o correo electrónico para enviarte las instrucciones de recuperación de contraseña:",
+                        text = "Ingresa tu usuario o correo electrónico para consultar cómo solicitar el restablecimiento de tu contraseña:",
                         fontSize = 13.sp
                     )
 
