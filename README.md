@@ -703,7 +703,65 @@ Los informes de cobertura se generan localmente y no se incluyen en el repositor
 
 El 8 de diciembre de 2026 se completaron satisfactoriamente nueve comprobaciones de regresión informadas por el equipo: inicio de sesión, CRUD de productos, persistencia tras reinicio, sincronización con Spring Boot, carrito y stock, venta simulada e historial, usuarios y perfiles, Gemini y openFDA. La consulta de ibuprofen devolvió cinco resultados; ibuprofeno en español no obtuvo coincidencias.
 
-El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. También se comprobó la persistencia del historial de ventas y la actualización del stock en los modos offline y online. Estas comprobaciones manuales son independientes de las 1025 pruebas automatizadas, que corresponden a las últimas ejecuciones registradas de cada componente. La lectura QR completa y el APK firmado siguen pendientes.
+El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. También se comprobó la persistencia del historial de ventas y la actualización del stock en los modos offline y online. Estas comprobaciones manuales son independientes de las 1025 pruebas automatizadas, que corresponden a las últimas ejecuciones registradas de cada componente. La lectura QR completa en un dispositivo físico sigue pendiente. La generación y comprobación del APK firmado se documentan en la sección siguiente.
+
+## APK firmado para el EFT
+
+El 9 de diciembre de 2026 se generó el APK de la variante `release` mediante Android Studio, utilizando un nuevo almacén de claves propio del proyecto. La compilación finalizó correctamente y produjo el archivo `app/release/app-release.apk`, de 26.290 KB según el Explorador de archivos de Windows.
+
+### Generación y verificación de la firma
+
+1. En Android Studio, seleccionar **Build > Generate Signed App Bundle or APK**.
+2. Seleccionar **APK** y utilizar el almacén de claves autorizado del proyecto.
+3. Seleccionar la variante `release` y generar el archivo.
+4. Desde la raíz del repositorio, verificar el APK mediante las herramientas del SDK de Android:
+
+```powershell
+$apksigner = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" -Recurse -Filter apksigner.bat | Sort-Object FullName -Descending | Select-Object -First 1
+& $apksigner.FullName verify --verbose --print-certs ".\app\release\app-release.apk"
+```
+
+| Comprobación | Resultado |
+|---|---|
+| Verificación mediante apksigner | Correcta (`Verifies`) |
+| Esquema de firma APK V2 | Válido |
+| Número de firmantes | 1 |
+| Algoritmo y tamaño de clave | RSA, 2048 bits |
+| Organización del certificado | Equipo de Desarrollo CappuCare |
+| Unidad organizacional | Ingeniería en Informática - Duoc UC |
+
+El certificado es propio del proyecto académico y no constituye una certificación oficial de Duoc UC ni del cliente. El almacén de claves se conserva fuera del repositorio. La nueva firma no permite actualizar directamente instalaciones firmadas con una clave diferente.
+
+### Instalación y comprobaciones funcionales de release
+
+Se creó un segundo emulador denominado `CappuCare Release Test`, con perfil Medium Phone, Android 15 (API 35) y una imagen Google Play x86_64. Se instaló directamente el APK firmado mediante ADB, sin reemplazar la aplicación de desarrollo del emulador original.
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install ".\app\release\app-release.apk"
+```
+
+| Comprobación | Resultado |
+|---|---|
+| Compilación release | Correcta |
+| Firma digital | Verificada |
+| Instalación mediante ADB | `Success` |
+| Inicio de la aplicación | Correcto |
+| Inicio de sesión | Correcto |
+| Visualización del inventario | Correcta |
+| Conexión y sincronización con Spring Boot | Correcta con ambos servicios iniciados |
+| Manejo de indisponibilidad de Gemini | Mensaje de espera agotada, sin cierre inesperado |
+| Consulta de Gemini | Respuesta a la sugerencia Kit de curación básico |
+| Consulta de openFDA | Cinco resultados para `ibuprofen` |
+
+Durante las primeras consultas a Gemini, el backend registró HTTP 503 por alta demanda, realizó reintentos y utilizó el modelo alternativo. Posteriormente, el asistente respondió con recomendaciones del catálogo. La disponibilidad y los tiempos de respuesta dependen del proveedor externo; no se confirmó un agotamiento de cuota.
+
+La sincronización se realizó desde una instalación nueva. Debido al modelo de sincronización actual, los datos iniciales de ese dispositivo pudieron sobrescribir valores del servidor; no se verificó posteriormente el estado de todos los registros remotos.
+
+Estas comprobaciones manuales de release complementan las pruebas automatizadas anteriores y no incrementan su recuento. La lectura QR completa en un dispositivo físico no fue verificada en esta etapa.
+
+### Respaldo para la entrega
+
+Se conservó una copia del APK con el nombre `CappuCare_EFT.apk` en una carpeta de entrega fuera del repositorio. El archivo firmado se prepara para la entrega académica junto con las evidencias de compilación, verificación e instalación. No se deben publicar el almacén de claves, sus contraseñas ni la clave de Gemini.
 
 ## Preparación para la presentación
 
@@ -721,7 +779,7 @@ El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios
 - Ejecutar y explicar las pruebas unitarias.
 - Demostrar los recursos nativos implementados.
 - Mostrar los commits de GitHub y la planificación de Trello.
-- Generar y presentar el APK firmado (pendiente de coordinación grupal).
+- Presentar el APK firmado generado y verificado, junto con las evidencias de instalación y funcionamiento.
 
 ## Seguridad y configuración local
 
@@ -733,7 +791,7 @@ Antes de realizar un commit, verificar que se excluyan:
 - Claves de la API de Gemini.
 - Archivos `local.properties`.
 - Bases de datos locales con información privada.
-- Archivos de firma `.jks` y `.keystore`.
+- Archivos de firma `.jks` y `.keystore`, incluidos los almacenes de claves sin extensión, y sus contraseñas.
 - Fotografías almacenadas durante las pruebas.
 - Directorios de compilación generados automáticamente.
 

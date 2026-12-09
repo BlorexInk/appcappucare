@@ -47,3 +47,6 @@ node_modules/
 /backend/usuarios-service/target/
 /backend/usuarios-service/.idea/
 /backend/usuarios-service/*.db-*
+
+# Archivos generados de compilación release
+/app/release/
