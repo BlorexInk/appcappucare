@@ -179,7 +179,7 @@ class VentaViewModel : ViewModel() {
         }
     }
 
-    fun pagarProductosConCheckout(datos: DatosCheckout, vendedor: Usuario? = null): Venta? {
+    suspend fun pagarProductosConCheckout(datos: DatosCheckout, vendedor: Usuario? = null): Venta? {
         if (carrito.value.isEmpty()) return null
 
         val itemInvalido = carrito.value.find { item ->
@@ -217,7 +217,18 @@ class VentaViewModel : ViewModel() {
             comunaCliente = datos.comunaChile
         )
 
-        // Registrar en historial de movimientos
+
+        val ventaGuardada =
+            VentasRepository.registrarVentaPersistente(venta)
+
+        if (!ventaGuardada) {
+            mensajeAdvertenciaStock.value =
+                "No se pudo registrar la venta. Verifica el stock disponible e inténtalo nuevamente."
+
+            return null
+        }
+
+        // Registrar movimientos después de confirmar la venta
         venta.items.forEach { item ->
             MovimientosRepository.registrarMovimiento(
                 Movimiento(
@@ -229,15 +240,8 @@ class VentaViewModel : ViewModel() {
                     cliente = venta.cliente
                 )
             )
-            val prodActual = ProductosRepository.getProductosFicticios().find { it.codigo == item.producto.codigo }
-            if (prodActual != null) {
-                val nuevaCant = (prodActual.cantidadDisponible - item.cantidadVendida).coerceAtLeast(0)
-                ProductosRepository.actualizarProducto(prodActual.copy(cantidadDisponible = nuevaCant))
-            }
         }
 
-        // Registrar en historial de ventas
-        VentasRepository.registrarVenta(venta)
 
         val detalleEnvio = if (datos.esEnvioDomicilio) "Despacho a ${datos.comunaChile}, ${datos.regionChile}" else "Retiro en Mostrador/Bodega"
         mensajeConfirmacionPago.value = "¡Pago procesado con éxito ($${datos.metodoPago})! Comprobante: ${datos.tipoComprobante} Folio #${venta.folio} emitido a ${datos.nombreComprador}. ($detalleEnvio)."
@@ -245,7 +249,7 @@ class VentaViewModel : ViewModel() {
         return venta
     }
 
-    fun finalizarVenta(): Venta {
+    suspend fun finalizarVenta(): Venta {
         val datosDefault = datosCheckout.value ?: DatosCheckout(
             nombreComprador = cliente.value,
             telefono = "",

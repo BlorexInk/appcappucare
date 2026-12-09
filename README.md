@@ -30,7 +30,9 @@ El proyecto utiliza dos servicios independientes desarrollados con Java 17 y Spr
 - Actualización de fotografías en el menú lateral.
 - Carrito de compras y favoritos.
 - Validación del checkout, control de cantidades y stock antes de registrar ventas simuladas.
-- Historial y reportes de ventas.
+- Historial y reportes de ventas persistentes mediante Room.
+- Registro transaccional local de ventas, detalles y descuento de stock.
+- Migración de Room de la versión 1 a la 2 sin recurrir a una migración destructiva.
 - Lectura de códigos QR.
 - Asistente de compras con inteligencia artificial integrado con Gemini.
 - Recomendaciones basadas en el catálogo de productos.
@@ -70,7 +72,7 @@ README.md   Documentación del proyecto
 
 La aplicación móvil utiliza una arquitectura MVVM, separando la interfaz de usuario, la lógica de presentación y el acceso a los datos.
 
-Los repositorios administran las operaciones relacionadas con productos, usuarios, solicitudes y configuración de la aplicación.
+Los repositorios administran las operaciones relacionadas con productos, ventas, usuarios, solicitudes y configuración de la aplicación.
 
 El servicio principal Spring Boot (3000) administra inventario, medicamentos, imágenes e integración con Gemini. El servicio de usuarios (3001) administra usuarios, configuración y registros de eliminación. Ambos disponen de persistencia SQLite independiente. El servicio principal delega las operaciones de usuarios y configuración mediante RestClient; Android mantiene una única dirección de servidor (puerto 3000).
 
@@ -307,7 +309,17 @@ Los formularios muestran mensajes de validación cuando los datos ingresados no 
 
 El carrito rechaza cantidades menores o iguales a cero y comprueba el stock disponible. Durante el procesamiento de una venta se bloquean las modificaciones del carrito y se vuelve a verificar el stock antes de registrar la operación. El indicador de procesamiento se restablece al finalizar, incluso ante errores o cancelación de la corrutina iniciada.
 
-El checkout valida los datos del comprador, comprobante, despacho y método de pago. Las ventas actualizan el inventario y el historial local. Los métodos de pago son simulados: no existe una integración real con Webpay ni una transacción atómica que abarque todas las actualizaciones de la venta.
+El checkout valida los datos del comprador, comprobante, despacho y método de pago. Las ventas actualizan el inventario y el historial local. Los métodos de pago son simulados: no existe una integración real con Webpay.
+
+### Persistencia y consistencia de ventas
+
+La base de datos Room utiliza la versión 2. La migración `MIGRATION_1_2` incorpora las tablas `ventas` y `venta_items`, conservando las tablas existentes. `VentaEntity`, `VentaItemEntity` y `VentaDao` permiten almacenar la cabecera y los detalles de cada venta. Los detalles conservan una copia de los datos del producto y su precio al momento de la operación.
+
+El registro de la venta, sus detalles y el descuento de stock se realizan dentro de una transacción local de Room. Si falla el guardado, se revierte el descuento de stock. Se comprueba la disponibilidad de productos y se rechazan cantidades inválidas, ventas vacías y operaciones con stock insuficiente. El historial se recupera al iniciar la aplicación y conserva los datos después de reiniciar.
+
+En modo offline se conserva la venta y el stock actualizado localmente. En modo online se envía el stock actualizado al servicio principal. La sincronización remota no forma parte de la transacción local; ante un fallo de conexión puede ser necesaria una sincronización manual posterior.
+
+El historial de ventas permanece en el dispositivo y no se sincroniza entre dispositivos. Las ventas perdidas antes de incorporar la persistencia no se recuperan automáticamente. Los registros iniciales de ejemplo y los pagos simulados no representan transacciones comerciales reales.
 
 ## Gestión de perfiles
 
@@ -482,6 +494,14 @@ Para ejecutar las pruebas unitarias de Android:
 - Visualización de fotografías sin conexión.
 - Reutilización de imágenes previamente sincronizadas.
 
+#### Ventas y persistencia local
+
+- Registro de una venta offline de dos unidades y conservación del historial al reiniciar.
+- Sincronización manual del stock actualizado (18 unidades).
+- Registro de una venta online de tres unidades y comprobación de 15 unidades tanto en Android como en Swagger.
+- Conservación de cuatro ventas, 23 unidades vendidas y $88.300 de recaudación simulada tras reiniciar.
+- Conservación de los productos existentes durante la actualización de la base de datos.
+
 #### Autenticación y usuarios
 
 - Inicio de sesión con credenciales válidas.
@@ -557,12 +577,12 @@ Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los req
 
 | Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
 |---|---:|---:|---:|---:|
-| Aplicación Android | 838 | 838 | 0 | 0 |
+| Aplicación Android | 852 | 852 | 0 | 0 |
 | SyncController | 87 | 87 | 0 | 0 |
 | MedicamentoController | 15 | 15 | 0 | 0 |
 | IaController | 39 | 39 | 0 | 0 |
 | UsuariosController | 32 | 32 | 0 | 0 |
-| Total | 1011 | 1011 | 0 | 0 |
+| Total | 1025 | 1025 | 0 | 0 |
 
 Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
 
@@ -606,6 +626,7 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 - Autenticación y gestión de usuarios.
 - Gestión de inventario y stock.
 - Carrito de compras y ventas.
+- Persistencia de ventas y detalles, rechazo de stock insuficiente, acumulación de cantidades repetidas, conservación de datos históricos y reversión de stock ante fallos de guardado.
 - Favoritos y configuración.
 - Solicitudes de modificación de datos.
 - Eliminaciones pendientes.
@@ -617,19 +638,34 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 
 #### Cobertura de Android
 
-Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. Se ampliaron las pruebas de persistencia, sincronización, clientes HTTP, ViewModels, validadores y funciones para compartir productos. La última ejecución completa de pruebas unitarias de Android finalizó con 838 pruebas aprobadas, sin fallos, errores ni omisiones.
+Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. La última ejecución completa de pruebas unitarias de Android finalizó con 852 pruebas aprobadas, sin fallos, errores ni omisiones (14 pruebas adicionales respecto a la ejecución anterior).
 
-Resultados de cobertura del 9 de diciembre de 2026:
+Resultados del 9 de diciembre de 2026, calculados a partir de los contadores del informe XML de JaCoCo:
 
 | Métrica | Cubiertas (lógica seleccionada) | Total seleccionado | Cobertura seleccionada | Cobertura global Android |
 |---|---:|---:|---:|---:|
-| Instrucciones | — | — | — | 21,24% |
-| Líneas | 2529 | 2735 | 92,47% | 31,62% |
-| Ramas | — | — | — | 39,62% |
+| Instrucciones | 15893 | 17164 | 92,59% | 24,23% |
+| Líneas | 2967 | 3221 | 92,11% | 34,82% |
+| Ramas | 776 | 899 | 86,32% | 40,40% |
+| Métodos | 548 | 579 | 94,65% | 37,74% |
+| Clases | 133 | 140 | 95,00% | 56,20% |
 
-El cálculo seleccionado suma los contadores de los paquetes `model`, `network`, `repository`, `repository.api`, `repository.sync`, `room`, `room.dao`, `room.entities`, `utils` y `viewmodel`, bajo `com.blorex.appcappucare`. No corresponde a un promedio simple de porcentajes. Se excluyen los paquetes `ui` y el paquete principal, sin eliminar sus datos del informe global.
+| Paquete | Cobertura de instrucciones |
+|---|---:|
+| `model` | 96,78% |
+| `network` | 95,90% |
+| `repository` | 87,93% |
+| `repository.api` | 93,29% |
+| `repository.sync` | 91,27% |
+| `room` | 89,87% |
+| `room.dao` | 98,51% |
+| `room.entities` | 99,70% |
+| `utils` | 94,68% |
+| `viewmodel` | 96,57% |
 
-La cobertura de líneas de los diez paquetes seleccionados supera el objetivo del 80%. Los contadores exactos de instrucciones y ramas del alcance seleccionado deben verificarse nuevamente en el XML actualizado antes de consignar sus porcentajes ponderados. Algunas decisiones funcionales permanecen en la interfaz y el paquete principal; por tanto, la cobertura seleccionada no equivale a la cobertura de toda la aplicación ni garantiza por sí sola el cumplimiento del criterio del docente.
+El cálculo seleccionado suma los contadores de los diez paquetes indicados, bajo `com.blorex.appcappucare`. No corresponde a un promedio simple de porcentajes. Se excluyen los paquetes `ui` y el paquete principal, sin eliminar sus datos del informe global.
+
+La cobertura seleccionada supera el objetivo del 80% en instrucciones, líneas y ramas. Los cinco validadores mantienen el 100% de cobertura en estas métricas. Algunas decisiones funcionales permanecen en la interfaz y el paquete principal; por tanto, la cobertura seleccionada no equivale a la cobertura de toda la aplicación ni garantiza por sí sola el cumplimiento del criterio del docente.
 
 #### Generar informe de cobertura del backend
 
@@ -667,7 +703,7 @@ Los informes de cobertura se generan localmente y no se incluyen en el repositor
 
 El 8 de diciembre de 2026 se completaron satisfactoriamente nueve comprobaciones de regresión informadas por el equipo: inicio de sesión, CRUD de productos, persistencia tras reinicio, sincronización con Spring Boot, carrito y stock, venta simulada e historial, usuarios y perfiles, Gemini y openFDA. La consulta de ibuprofen devolvió cinco resultados; ibuprofeno en español no obtuvo coincidencias.
 
-El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. Estas comprobaciones manuales son independientes de las 1011 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
+El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. También se comprobó la persistencia del historial de ventas y la actualización del stock en los modos offline y online. Estas comprobaciones manuales son independientes de las 1025 pruebas automatizadas, que corresponden a las últimas ejecuciones registradas de cada componente. La lectura QR completa y el APK firmado siguen pendientes.
 
 ## Preparación para la presentación
 
@@ -676,6 +712,7 @@ El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios
 - Demostrar las operaciones CRUD.
 - Explicar la persistencia local y remota.
 - Demostrar los modos online y offline.
+- Demostrar el registro de ventas, la persistencia del historial tras reiniciar y la sincronización del stock.
 - Explicar el funcionamiento de la sincronización.
 - Demostrar las validaciones de formularios.
 - Explicar el control de acceso según roles.

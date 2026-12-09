@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.blorex.appcappucare.model.EstadoStock
 import com.blorex.appcappucare.model.Producto
@@ -26,9 +27,11 @@ import kotlinx.coroutines.launch
         FavoritoEntity::class,
         UsuarioEntity::class,
         SolicitudEntity::class,
-        ConfiguracionEntity::class
+        ConfiguracionEntity::class,
+        VentaEntity::class,
+        VentaItemEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class   AppRoomDatabase : RoomDatabase() {
@@ -39,9 +42,71 @@ abstract class   AppRoomDatabase : RoomDatabase() {
     abstract fun solicitudDao(): SolicitudDao
     abstract fun configuracionDao(): ConfiguracionDao
 
+    abstract fun ventaDao(): VentaDao
+
     companion object {
         @Volatile
         private var INSTANCE: AppRoomDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+
+            override fun migrate(db: SupportSQLiteDatabase) {
+
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS `ventas` (
+                `folio` TEXT NOT NULL,
+                `fecha` TEXT NOT NULL,
+                `cliente` TEXT NOT NULL,
+                `totalItems` INTEGER NOT NULL,
+                `montoTotal` REAL NOT NULL,
+                `vendedorUsername` TEXT NOT NULL,
+                `vendedorNombre` TEXT NOT NULL,
+                `tipoComprobante` TEXT NOT NULL,
+                `metodoPago` TEXT NOT NULL,
+                `emailCliente` TEXT NOT NULL,
+                `telefonoCliente` TEXT NOT NULL,
+                `direccionCliente` TEXT NOT NULL,
+                `regionCliente` TEXT NOT NULL,
+                `comunaCliente` TEXT NOT NULL,
+                PRIMARY KEY(`folio`)
+            )
+            """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS `venta_items` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `ventaFolio` TEXT NOT NULL,
+                `productoCodigo` TEXT NOT NULL,
+                `productoNombre` TEXT NOT NULL,
+                `productoDescripcion` TEXT NOT NULL,
+                `precioUnitario` REAL NOT NULL,
+                `cantidadVendida` INTEGER NOT NULL,
+                `unidadMedida` TEXT NOT NULL,
+                `cantidadDisponible` INTEGER NOT NULL,
+                `nivelMinimo` INTEGER NOT NULL,
+                `estadoStock` TEXT NOT NULL,
+                `imagenesJson` TEXT NOT NULL,
+                FOREIGN KEY(`ventaFolio`)
+                    REFERENCES `ventas`(`folio`)
+                    ON UPDATE NO ACTION
+                    ON DELETE CASCADE
+            )
+            """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+            CREATE INDEX IF NOT EXISTS
+            `index_venta_items_ventaFolio`
+            ON `venta_items` (`ventaFolio`)
+            """.trimIndent()
+                )
+            }
+        }
+
 
         /** Retorna la instancia Singleton de la base de datos de Room. */
         fun getDatabase(context: Context): AppRoomDatabase {
@@ -52,7 +117,7 @@ abstract class   AppRoomDatabase : RoomDatabase() {
                     "appcappucare_room.db"
                 )
                     .addCallback(AppDatabaseCallback())
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_1_2)
                     .build()
                 INSTANCE = instance
                 instance

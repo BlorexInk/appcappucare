@@ -8,6 +8,17 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
 import org.junit.Test
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.room.Room
+import com.blorex.appcappucare.room.AppRoomDatabase
+import com.blorex.appcappucare.room.entities.ProductoEntity
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import com.blorex.appcappucare.model.Usuario
 import com.blorex.appcappucare.model.Venta
 import com.blorex.appcappucare.model.Movimiento
@@ -26,8 +37,24 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
 @OptIn(ExperimentalCoroutinesApi::class)
 class VentaViewModelTest {
+
+    private lateinit var dbPrueba: AppRoomDatabase
+    private val campoDbProductos = ProductosRepository::class.java
+        .getDeclaredField("roomDatabase").apply { isAccessible = true }
+    private val campoDbVentas = VentasRepository::class.java
+        .getDeclaredField("roomDatabase").apply { isAccessible = true }
+    private val campoCargaVentas = VentasRepository::class.java
+        .getDeclaredField("ventasCargadas\$delegate").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun estadoCargaVentas(): MutableState<Boolean> =
+        campoCargaVentas.get(VentasRepository) as MutableState<Boolean>
+    private var dbProductosAnterior: Any? = null
+    private var dbVentasAnterior: Any? = null
+    private var cargaAnterior = false
 
     private var modoAnterior = ModoConexion.OFFLINE_ROOM
 
@@ -110,6 +137,19 @@ class VentaViewModelTest {
                 productoAgotado
             )
         )
+
+        dbPrueba = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(), AppRoomDatabase::class.java
+        ).allowMainThreadQueries().build()
+        dbPrueba.productoDao().guardarTodos(
+            inventario.map { ProductoEntity.fromDomainModel(it) }
+        )
+        dbProductosAnterior = campoDbProductos.get(ProductosRepository)
+        dbVentasAnterior = campoDbVentas.get(VentasRepository)
+        cargaAnterior = estadoCargaVentas().value
+        campoDbProductos.set(ProductosRepository, dbPrueba)
+        campoDbVentas.set(VentasRepository, dbPrueba)
+        estadoCargaVentas().value = true
     }
 
     @After
@@ -124,6 +164,10 @@ class VentaViewModelTest {
             SyncBackendRepository.modoConexion =
                 modoAnterior
         } finally {
+            campoDbProductos.set(ProductosRepository, dbProductosAnterior)
+            campoDbVentas.set(VentasRepository, dbVentasAnterior)
+            estadoCargaVentas().value = cargaAnterior
+            if (::dbPrueba.isInitialized) dbPrueba.close()
             Dispatchers.resetMain()
         }
     }
@@ -611,7 +655,7 @@ class VentaViewModelTest {
     // Procesamiento de ventas
 
     @Test
-    fun pagarConCarritoVacioRetornaNull() {
+    fun pagarConCarritoVacioRetornaNull() = runTest {
         val venta =
             viewModel.pagarProductosConCheckout(datosPrueba)
 
@@ -620,7 +664,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagarProductoCorrectamente() {
+    fun pagarProductoCorrectamente() = runTest {
         viewModel.agregarAlCarrito(producto1, 2)
 
         val venta =
@@ -632,7 +676,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagarProductoCalculaMontoTotal() {
+    fun pagarProductoCalculaMontoTotal() = runTest {
         viewModel.agregarAlCarrito(producto1, 3)
 
         val venta =
@@ -643,7 +687,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagarVariosProductosCalculaMontoTotal() {
+    fun pagarVariosProductosCalculaMontoTotal() = runTest {
         viewModel.agregarAlCarrito(producto1, 2)
         viewModel.agregarAlCarrito(producto2, 3)
 
@@ -657,7 +701,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagoExitosoLimpiaCarrito() {
+    fun pagoExitosoLimpiaCarrito() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -666,7 +710,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagoExitosoGeneraConfirmacion() {
+    fun pagoExitosoGeneraConfirmacion() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -678,7 +722,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagoExitosoRegistraVentaEnHistorial() {
+    fun pagoExitosoRegistraVentaEnHistorial() = runTest {
         viewModel.agregarAlCarrito(producto1, 2)
 
         val venta =
@@ -686,10 +730,13 @@ class VentaViewModelTest {
 
         assertEquals(1, historialVentas.size)
         assertEquals(venta, historialVentas.first())
+        assertEquals(1, dbPrueba.ventaDao().contarVentas())
+        assertEquals(2, dbPrueba.ventaDao().obtenerItemsPorVenta(venta!!.folio).single().cantidadVendida)
+        assertEquals(8, dbPrueba.productoDao().obtenerTodos().first { it.codigo == "MED-001" }.cantidadDisponible)
     }
 
     @Test
-    fun pagarDosVecesConCarritoVacioNoDuplicaVenta() {
+    fun pagarDosVecesConCarritoVacioNoDuplicaVenta() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -704,7 +751,7 @@ class VentaViewModelTest {
     // Descuento de inventario
 
     @Test
-    fun pagoDescuentaStockDelProducto() {
+    fun pagoDescuentaStockDelProducto() = runTest {
         viewModel.agregarAlCarrito(producto1, 3)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -716,7 +763,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun pagoDescuentaStockDeVariosProductos() {
+    fun pagoDescuentaStockDeVariosProductos() = runTest {
         viewModel.agregarAlCarrito(producto1, 2)
         viewModel.agregarAlCarrito(producto2, 1)
 
@@ -734,7 +781,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun venderTodoElStockDejaProductoAgotado() {
+    fun venderTodoElStockDejaProductoAgotado() = runTest {
         viewModel.agregarAlCarrito(producto1, 10)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -751,7 +798,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaActualizaEstadoAStockBajo() {
+    fun ventaActualizaEstadoAStockBajo() = runTest {
         viewModel.agregarAlCarrito(producto1, 6)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -768,7 +815,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaConservaPrecioDelProducto() {
+    fun ventaConservaPrecioDelProducto() = runTest {
         viewModel.agregarAlCarrito(producto1, 2)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -783,7 +830,7 @@ class VentaViewModelTest {
     // Datos del checkout
 
     @Test
-    fun ventaConservaDatosDelComprador() {
+    fun ventaConservaDatosDelComprador() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         val venta =
@@ -808,7 +855,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaUtilizaClientePredeterminadoSiNombreVacio() {
+    fun ventaUtilizaClientePredeterminadoSiNombreVacio() = runTest {
         viewModel.cliente.value = "Cliente Mostrador"
         viewModel.agregarAlCarrito(producto1)
 
@@ -820,7 +867,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaRegistraTipoComprobante() {
+    fun ventaRegistraTipoComprobante() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         val venta = viewModel.pagarProductosConCheckout(
@@ -833,7 +880,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaRegistraMetodoDePago() {
+    fun ventaRegistraMetodoDePago() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         val venta = viewModel.pagarProductosConCheckout(
@@ -849,7 +896,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaRegistraDatosDeDespacho() {
+    fun ventaRegistraDatosDeDespacho() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         val datosEnvio = datosPrueba.copy(
@@ -879,7 +926,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun confirmacionIncluyeDespachoADomicilio() {
+    fun confirmacionIncluyeDespachoADomicilio() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         viewModel.pagarProductosConCheckout(
@@ -897,7 +944,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun confirmacionIncluyeRetiroEnMostrador() {
+    fun confirmacionIncluyeRetiroEnMostrador() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         viewModel.pagarProductosConCheckout(datosPrueba)
@@ -911,7 +958,7 @@ class VentaViewModelTest {
     // Identificación del vendedor
 
     @Test
-    fun ventaRegistraVendedorPredeterminado() {
+    fun ventaRegistraVendedorPredeterminado() = runTest {
         viewModel.agregarAlCarrito(producto1)
 
         val venta =
@@ -922,7 +969,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun ventaRegistraVendedorAutenticado() {
+    fun ventaRegistraVendedorAutenticado() = runTest {
         val vendedor = Usuario(
             username = "vendedor_test",
             password = "Prueba1234",
@@ -961,6 +1008,7 @@ class VentaViewModelTest {
             )
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertFalse(viewModel.procesandoPago)
             assertTrue(historialVentas.isEmpty())
@@ -982,6 +1030,7 @@ class VentaViewModelTest {
             )
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertFalse(viewModel.procesandoPago)
             assertTrue(historialVentas.isEmpty())
@@ -1008,6 +1057,7 @@ class VentaViewModelTest {
             )
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertFalse(viewModel.procesandoPago)
             assertTrue(historialVentas.isEmpty())
@@ -1034,6 +1084,7 @@ class VentaViewModelTest {
             assertTrue(viewModel.procesandoPago)
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertFalse(viewModel.procesandoPago)
         }
@@ -1059,6 +1110,7 @@ class VentaViewModelTest {
 
             advanceTimeBy(1)
             runCurrent()
+            coroutineContext.job.children.toList().joinAll()
 
             assertFalse(viewModel.procesandoPago)
             assertEquals(1, historialVentas.size)
@@ -1076,6 +1128,7 @@ class VentaViewModelTest {
             )
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertEquals(
                 datosPrueba,
@@ -1102,6 +1155,7 @@ class VentaViewModelTest {
             )
 
             advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
             assertEquals(1, historialVentas.size)
         }
@@ -1109,7 +1163,7 @@ class VentaViewModelTest {
     // Finalización de ventas
 
     @Test
-    fun finalizarVentaConCarritoVacio() {
+    fun finalizarVentaConCarritoVacio() = runTest {
         val venta = viewModel.finalizarVenta()
 
         assertTrue(venta.items.isEmpty())
@@ -1118,7 +1172,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun finalizarVentaUtilizaDatosPredeterminados() {
+    fun finalizarVentaUtilizaDatosPredeterminados() = runTest {
         viewModel.cliente.value = "Cliente de Mostrador"
         viewModel.agregarAlCarrito(producto1)
 
@@ -1130,7 +1184,7 @@ class VentaViewModelTest {
     }
 
     @Test
-    fun finalizarVentaUtilizaCheckoutGuardado() {
+    fun finalizarVentaUtilizaCheckoutGuardado() = runTest {
         viewModel.datosCheckout.value = datosPrueba
         viewModel.agregarAlCarrito(producto1)
 
@@ -1166,6 +1220,7 @@ class VentaViewModelTest {
         assertEquals(1, viewModel.carrito.value.size)
 
         advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
     }
 
     @Test
@@ -1180,6 +1235,7 @@ class VentaViewModelTest {
         assertEquals(1, viewModel.carrito.value.size)
 
         advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
     }
 
     @Test
@@ -1194,6 +1250,7 @@ class VentaViewModelTest {
         assertEquals(1, viewModel.carrito.value.first().cantidadVendida)
 
         advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
     }
 
     @Test
@@ -1208,6 +1265,7 @@ class VentaViewModelTest {
         assertEquals(3, viewModel.carrito.value.first().cantidadVendida)
 
         advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
     }
 
     @Test
@@ -1222,6 +1280,7 @@ class VentaViewModelTest {
         inventario[0] = producto1.copy(cantidadDisponible = 2)
 
         advanceUntilIdle()
+            coroutineContext.job.children.toList().joinAll()
 
         assertTrue(historialVentas.isEmpty())
         assertEquals(2, viewModel.obtenerStockActual("MED-001"))

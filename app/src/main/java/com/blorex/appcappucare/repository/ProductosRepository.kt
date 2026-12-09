@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.blorex.appcappucare.model.EstadoStock
 import com.blorex.appcappucare.model.Producto
+import com.blorex.appcappucare.model.Venta
+import androidx.room.withTransaction
 import com.blorex.appcappucare.room.AppRoomDatabase
 import com.blorex.appcappucare.room.entities.ProductoEntity
 import kotlinx.coroutines.CoroutineScope
@@ -443,6 +445,212 @@ object ProductosRepository {
     }
 
 
+    internal suspend fun guardarVentaYDescontarStock(
+        venta: Venta,
+        guardarVenta: suspend (AppRoomDatabase) -> Unit
+    ): Boolean {
+
+        val db = roomDatabase ?: return false
+
+        return ejecutarOperacionExclusiva {
+
+            val productosActualizados = try {
+
+                require(venta.items.isNotEmpty()) {
+                    "La venta no contiene productos."
+                }
+
+                require(venta.items.all { it.cantidadVendida > 0 }) {
+                    "La cantidad vendida debe ser mayor a cero."
+                }
+
+                withContext(Dispatchers.IO) {
+
+                    db.withTransaction {
+
+                        val dao = db.productoDao()
+
+                        val inventario = dao.obtenerTodos()
+                            .map { it.toDomainModel() }
+
+                        val cantidades = venta.items.groupBy {
+                            it.producto.codigo.uppercase(java.util.Locale.ROOT)
+                        }
+
+                        val actualizados = cantidades.map { (_, items) ->
+
+                            val codigo = items.first().producto.codigo
+
+                            val producto = inventario.firstOrNull {
+                                it.codigo.equals(codigo, ignoreCase = true)
+                            } ?: error("Producto no encontrado: $codigo")
+
+                            val cantidadVendida = items.sumOf {
+                                it.cantidadVendida.toLong()
+                            }
+
+                            require(
+                                cantidadVendida <= producto.cantidadDisponible.toLong()
+                            ) {
+                                "Stock insuficiente para ${producto.nombre}"
+                            }
+
+                            val nuevoStock =
+                                producto.cantidadDisponible -
+                                        cantidadVendida.toInt()
+
+                            producto.copy(
+                                cantidadDisponible = nuevoStock,
+                                estadoStock = calcularEstadoStock(
+                                    nuevoStock,
+                                    producto.nivelMinimo
+                                )
+                            )
+                        }
+
+                        dao.guardarTodos(
+                            actualizados.map {
+                                ProductoEntity.fromDomainModel(it)
+                            }
+                        )
+
+                        guardarVenta(db)
+
+                        actualizados
+                    }
+                }
+
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+
+            } catch (e: Exception) {
+
+                android.util.Log.e(
+                    "CappuCareVentas",
+                    "No se pudo guardar la venta y descontar el stock",
+                    e
+                )
+
+                return@ejecutarOperacionExclusiva false
+            }
+
+            productosActualizados.forEach { producto ->
+
+                val index = productos.indexOfFirst {
+                    it.codigo.equals(
+                        producto.codigo,
+                        ignoreCase = true
+                    )
+                }
+
+                if (index >= 0) {
+                    productos[index] = producto
+                }
+            }
+
+            if (
+                SyncBackendRepository.modoConexion ==
+                ModoConexion.ONLINE_BACKEND
+            ) {
+
+                val baseUrl = SyncBackendRepository.servidorUrlInput
+                    .trim()
+                    .trimEnd('/')
+
+                repositoryScope.launch {
+                    operacionesMutex.withLock {
+
+                        productosActualizados.forEach { producto ->
+
+                            try {
+
+                                val actual = productos.firstOrNull {
+                                    it.codigo.equals(
+                                        producto.codigo,
+                                        ignoreCase = true
+                                    )
+                                }
+
+                                if (actual != null) {
+                                    sincronizarProductoRemoto(
+                                        producto = actual,
+                                        esEdicion = true,
+                                        baseUrl = baseUrl
+                                    )
+                                }
+
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+
+                            } catch (e: Exception) {
+                                android.util.Log.e(
+                                    "CappuCareSync",
+                                    "Stock pendiente de sincronización",
+                                    e
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            true
+        }
+    }
+
+    private suspend fun sincronizarProductoRemoto(
+        producto: Producto,
+        esEdicion: Boolean,
+        baseUrl: String
+    ) {
+        val context = appContext ?: return
+
+        val imagenesActualizadas = withContext(Dispatchers.IO) {
+            producto.imagenes.map { imagen ->
+                if (imagen.startsWith("content://") ||
+                    imagen.startsWith("file://")
+                ) {
+                    HttpSyncClient.subirImagenBinariaServidor(
+                        context,
+                        baseUrl,
+                        imagen
+                    ) ?: imagen
+                } else {
+                    imagen
+                }
+            }
+        }
+
+        if (imagenesActualizadas.any {
+                it.startsWith("content://") ||
+                        it.startsWith("file://")
+            }) {
+            android.util.Log.w(
+                "CappuCareSync",
+                "Fotografía pendiente de sincronización: ${producto.codigo}"
+            )
+            return
+        }
+
+        val productoRemoto = producto.copy(
+            imagenes = imagenesActualizadas
+        )
+
+        val sincronizado = HttpSyncClient.guardarProductoServidor(
+            baseUrl = baseUrl,
+            producto = productoRemoto,
+            esEdicion = esEdicion
+        )
+
+        if (!sincronizado) {
+            android.util.Log.e(
+                "CappuCareSync",
+                "Producto guardado localmente, pero no sincronizado: ${producto.codigo}"
+            )
+        }
+    }
+
+
     private fun persistirProducto(
         producto: Producto,
         esEdicion: Boolean,
@@ -452,7 +660,8 @@ object ProductosRepository {
 
         val modoOnline =
             sincronizarRemoto &&
-                    SyncBackendRepository.modoConexion == ModoConexion.ONLINE_BACKEND
+                    SyncBackendRepository.modoConexion ==
+                    ModoConexion.ONLINE_BACKEND
 
         if (db == null && !modoOnline) {
             return
@@ -472,51 +681,11 @@ object ProductosRepository {
                     }
 
                     if (modoOnline) {
-                        val context = appContext ?: return@withLock
-
-                        val imagenesActualizadas = withContext(Dispatchers.IO) {
-                            producto.imagenes.map { imagen ->
-                                if (imagen.startsWith("content://") ||
-                                    imagen.startsWith("file://")
-                                ) {
-                                    HttpSyncClient.subirImagenBinariaServidor(
-                                        context,
-                                        baseUrl,
-                                        imagen
-                                    ) ?: imagen
-                                } else {
-                                    imagen
-                                }
-                            }
-                        }
-
-                        if (imagenesActualizadas.any {
-                                it.startsWith("content://") ||
-                                        it.startsWith("file://")
-                            }) {
-                            android.util.Log.w(
-                                "CappuCareSync",
-                                "Fotografía pendiente de sincronización: ${producto.codigo}"
-                            )
-                            return@withLock
-                        }
-
-                        val productoRemoto = producto.copy(
-                            imagenes = imagenesActualizadas
+                        sincronizarProductoRemoto(
+                            producto = producto,
+                            esEdicion = esEdicion,
+                            baseUrl = baseUrl
                         )
-
-                        val sincronizado = HttpSyncClient.guardarProductoServidor(
-                            baseUrl = baseUrl,
-                            producto = productoRemoto,
-                            esEdicion = esEdicion
-                        )
-
-                        if (!sincronizado) {
-                            android.util.Log.e(
-                                "CappuCareSync",
-                                "Producto guardado localmente, pero no sincronizado: ${producto.codigo}"
-                            )
-                        }
                     }
 
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -532,6 +701,7 @@ object ProductosRepository {
             }
         }
     }
+
 
     fun eliminarProducto(codigo: String): Boolean {
 

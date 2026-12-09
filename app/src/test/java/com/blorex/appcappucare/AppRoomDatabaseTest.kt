@@ -1,6 +1,8 @@
 package com.blorex.appcappucare
 
 import android.app.Application
+import com.blorex.appcappucare.room.entities.VentaEntity
+import com.blorex.appcappucare.room.entities.VentaItemEntity
 import com.blorex.appcappucare.room.AppRoomDatabase
 import com.blorex.appcappucare.room.entities.ConfiguracionEntity
 import kotlinx.coroutines.Dispatchers
@@ -49,9 +51,9 @@ class AppRoomDatabaseTest {
 
     @Test fun instanciaSingleton() { assertSame(db, AppRoomDatabase.getDatabase(context)) }
     @Test fun baseAbierta() { assertTrue(db.isOpen) }
-    @Test fun cincoDaoDisponibles() {
+    @Test fun seisDaoDisponibles() {
         assertNotNull(db.productoDao()); assertNotNull(db.favoritoDao())
-        assertNotNull(db.usuarioDao()); assertNotNull(db.solicitudDao()); assertNotNull(db.configuracionDao())
+        assertNotNull(db.usuarioDao()); assertNotNull(db.solicitudDao()); assertNotNull(db.configuracionDao()); assertNotNull(db.ventaDao())
     }
     @Test fun veinteProductosIniciales() = enIO { assertEquals(20, db.productoDao().obtenerTodos().size) }
     @Test fun codigosUnicos() = enIO { assertEquals(20, db.productoDao().obtenerTodos().map { it.codigo }.toSet().size) }
@@ -67,5 +69,59 @@ class AppRoomDatabaseTest {
         assertEquals("ROJO_PALIDO", db.configuracionDao().obtenerConfiguracion().single().valor)
         assertEquals(20, db.productoDao().obtenerTodos().size)
         assertEquals(1, db.solicitudDao().obtenerTodasSolicitudes().size)
+    }
+
+    private fun ventaPrueba() = VentaEntity(
+        folio = "TEST-MIG-001", fecha = "09/12/2026 10:00",
+        cliente = "Cliente prueba", totalItems = 2, montoTotal = 6400.0,
+        vendedorUsername = "vendedor", vendedorNombre = "Luis Gómez",
+        tipoComprobante = "Boleta", metodoPago = "Efectivo",
+        emailCliente = "", telefonoCliente = "", direccionCliente = "",
+        regionCliente = "", comunaCliente = ""
+    )
+
+    private fun itemPrueba() = VentaItemEntity(
+        ventaFolio = "TEST-MIG-001", productoCodigo = "ALC-70-1L",
+        productoNombre = "Alcohol", productoDescripcion = "Prueba",
+        precioUnitario = 3200.0, cantidadVendida = 2,
+        unidadMedida = "frasco", cantidadDisponible = 25,
+        nivelMinimo = 10, estadoStock = "DISPONIBLE", imagenesJson = "[]"
+    )
+
+    @Test fun ventasPersistenAlReabrir() = enIO {
+        val venta = ventaPrueba()
+        db.ventaDao().guardarVentaCompleta(venta, listOf(itemPrueba()))
+        db.close()
+        campo.set(null, null)
+        db = AppRoomDatabase.getDatabase(context)
+        assertEquals(venta, db.ventaDao().obtenerTodas().single())
+        val item = db.ventaDao().obtenerItemsPorVenta(venta.folio).single()
+        assertEquals(itemPrueba(), item.copy(id = 0))
+    }
+
+    @Test fun migracionUnoADosConservaDatos() = enIO {
+        val productos = db.productoDao().obtenerTodos().map { it.codigo }.toSet()
+        val usuarios = db.usuarioDao().obtenerTodosUsuarios().map { it.username }.toSet()
+        val favoritos = db.favoritoDao().obtenerFavoritosCodigos().toSet()
+        db.configuracionDao().guardarConfiguracion(ConfiguracionEntity("gamaColor", "ROJO_PALIDO"))
+        // Reconstruir el esquema anterior: las cinco tablas originales no cambian.
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("DROP TABLE venta_items")
+        sqlite.execSQL("DROP TABLE ventas")
+        sqlite.execSQL("DROP TABLE IF EXISTS room_master_table")
+        sqlite.version = 1
+        db.close()
+        campo.set(null, null)
+        db = AppRoomDatabase.getDatabase(context)
+        assertEquals(2, db.openHelper.writableDatabase.version)
+        assertEquals(productos, db.productoDao().obtenerTodos().map { it.codigo }.toSet())
+        assertEquals(usuarios, db.usuarioDao().obtenerTodosUsuarios().map { it.username }.toSet())
+        assertEquals(favoritos, db.favoritoDao().obtenerFavoritosCodigos().toSet())
+        assertEquals(1, db.solicitudDao().obtenerTodasSolicitudes().size)
+        assertEquals("ROJO_PALIDO", db.configuracionDao().obtenerConfiguracion().single().valor)
+        assertEquals(0, db.ventaDao().contarVentas())
+        db.ventaDao().guardarVentaCompleta(ventaPrueba(), listOf(itemPrueba()))
+        assertEquals(1, db.ventaDao().contarVentas())
+        assertEquals(2, db.ventaDao().obtenerItemsPorVenta("TEST-MIG-001").single().cantidadVendida)
     }
 }

@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blorex.appcappucare.model.EstadoStock
 import com.blorex.appcappucare.repository.ProductosRepository
 import com.blorex.appcappucare.viewmodel.VentaViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,6 +27,9 @@ fun VentaRapidaScreen(
     var productoSeleccionado by remember { mutableStateOf<com.blorex.appcappucare.model.Producto?>(null) }
     var errorStock by remember { mutableStateOf<String?>(null) }
     var ventaConfirmada by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var guardandoVenta by remember { mutableStateOf(false) }
+    var errorVenta by remember { mutableStateOf<String?>(null) }
 
     val productosFiltrados = productos.filter {
         it.nombre.contains(busqueda, true) || it.codigo.contains(busqueda, true)
@@ -60,7 +64,7 @@ fun VentaRapidaScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(value = cantidadInput, onValueChange = { cantidadInput = it.filter { c -> c.isDigit() } }, label = { Text("Cant.") }, modifier = Modifier.width(100.dp))
                         Spacer(Modifier.width(8.dp))
-                        Button(onClick = {
+                        Button(enabled = !guardandoVenta, onClick = {
                             val cant = cantidadInput.toIntOrNull() ?: 0
                             if (cant > prod.cantidadDisponible) errorStock = "Solo quedan ${prod.cantidadDisponible}"
                             else if (cant <= 0) errorStock = "Cantidad inválida"
@@ -90,12 +94,56 @@ fun VentaRapidaScreen(
 
         OutlinedTextField(value = vm.cliente.value, onValueChange = { vm.cliente.value = it }, label = { Text("Cliente") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
-        Button(onClick = {
-            if (vm.carrito.value.isNotEmpty()) {
-                val venta = vm.finalizarVenta()
-                ventaConfirmada = venta.folio
-            }
-        }, Modifier.fillMaxWidth()) { Text("Finalizar Venta") }
+
+        Button(
+            onClick = {
+                if (vm.carrito.value.isNotEmpty() && !guardandoVenta) {
+
+                    guardandoVenta = true
+                    ventaConfirmada = null
+                    errorVenta = null
+
+                    scope.launch {
+                        try {
+                            val venta = vm.finalizarVenta()
+
+                            if (venta.items.isNotEmpty()) {
+                                ventaConfirmada = venta.folio
+                            } else {
+                                errorVenta =
+                                    vm.mensajeAdvertenciaStock.value
+                                        ?: "No se pudo registrar la venta."
+                            }
+
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+
+                        } catch (e: Exception) {
+                            errorVenta = "Ocurrió un error al registrar la venta."
+
+                        } finally {
+                            guardandoVenta = false
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !guardandoVenta && vm.carrito.value.isNotEmpty()
+        ) {
+            Text(
+                if (guardandoVenta) "Registrando venta..."
+                else "Finalizar Venta"
+            )
+        }
+
+        errorVenta?.let { mensaje ->
+            Text(
+                text = mensaje,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
 
         ventaConfirmada?.let { folio ->
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF6B7D3A)), modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) {
