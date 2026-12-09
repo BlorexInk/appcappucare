@@ -1245,4 +1245,97 @@ class HttpSyncClientTest {
             )
         )
     }
+
+    // Eliminación remota de usuarios
+    @Test
+    fun eliminarUsuarioRemotoCorrectamente() = runBlocking {
+        prepararRespuesta(200)
+        assertTrue(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario_test"))
+        val peticion = requireNotNull(servidor.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals("DELETE", peticion.method)
+        assertEquals("/api/usuarios/usuario_test", peticion.path)
+    }
+
+    @Test
+    fun eliminarUsuarioRemoto204() = runBlocking {
+        prepararRespuesta(204, "")
+        assertTrue(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario_test"))
+    }
+
+    @Test
+    fun eliminarUsuarioNormalizaUrlYNombre() = runBlocking {
+        prepararRespuesta(200)
+        assertTrue(HttpSyncClient.eliminarUsuarioServidor("  $baseUrl///  ", "  usuario_test  "))
+        assertEquals("/api/usuarios/usuario_test", requireNotNull(servidor.takeRequest(5, TimeUnit.SECONDS)).path)
+    }
+
+    @Test
+    fun eliminarUsuarioCodificaNombre() = runBlocking {
+        prepararRespuesta(200)
+        assertTrue(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario prueba"))
+        assertEquals("/api/usuarios/usuario%20prueba", requireNotNull(servidor.takeRequest(5, TimeUnit.SECONDS)).path)
+    }
+
+    @Test
+    fun eliminarUsuarioVacioNoEnviaPeticion() = runBlocking {
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "   "))
+        assertEquals(0, servidor.requestCount)
+    }
+
+    @Test
+    fun eliminarUsuarioPrincipalNoEnviaPeticion() = runBlocking {
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "  BLOREX  "))
+        assertEquals(0, servidor.requestCount)
+    }
+
+    @Test
+    fun eliminarUsuarioError403() = runBlocking {
+        prepararRespuesta(403)
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario_test"))
+    }
+
+    @Test
+    fun eliminarUsuarioError404() = runBlocking {
+        prepararRespuesta(404)
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario_test"))
+    }
+
+    @Test
+    fun eliminarUsuarioError503() = runBlocking {
+        prepararRespuesta(503)
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor(baseUrl, "usuario_test"))
+    }
+
+    @Test
+    fun eliminarUsuarioUrlInvalida() = runBlocking {
+        assertFalse(HttpSyncClient.eliminarUsuarioServidor("url-invalida", "usuario_test"))
+    }
+
+    @Test
+    fun sincronizacionProcesaUsuariosPendientes() = runBlocking {
+        conEntornoSync { contexto ->
+            assertTrue(EliminacionesPendientesRepository.registrarUsuario(contexto, "usuario_test"))
+            prepararRespuesta(200)
+            prepararRespuesta(200)
+            assertTrue(HttpSyncClient.procesarSincronizacionCompleta(contexto, baseUrl).exitoso)
+            val primera = requireNotNull(servidor.takeRequest(5, TimeUnit.SECONDS))
+            val segunda = requireNotNull(servidor.takeRequest(5, TimeUnit.SECONDS))
+            assertEquals("DELETE", primera.method)
+            assertEquals("/api/usuarios/usuario_test", primera.path)
+            assertEquals("POST", segunda.method)
+            assertEquals("/api/sync", segunda.path)
+            assertTrue(EliminacionesPendientesRepository.obtenerUsuariosPendientes(contexto).isEmpty())
+        }
+    }
+
+    @Test
+    fun sincronizacionConservaUsuarioPendienteSiFallaServidor() = runBlocking {
+        conEntornoSync { contexto ->
+            assertTrue(EliminacionesPendientesRepository.registrarUsuario(contexto, "usuario_test"))
+            prepararRespuesta(503)
+            assertFalse(HttpSyncClient.procesarSincronizacionCompleta(contexto, baseUrl).exitoso)
+            assertTrue(EliminacionesPendientesRepository.obtenerUsuariosPendientes(contexto).contains("usuario_test"))
+            assertEquals(1, servidor.requestCount)
+        }
+    }
 }

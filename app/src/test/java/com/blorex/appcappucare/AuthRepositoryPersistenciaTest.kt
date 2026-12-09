@@ -8,6 +8,8 @@ import com.blorex.appcappucare.room.AppRoomDatabase
 import com.blorex.appcappucare.room.dao.UsuarioDao
 import com.blorex.appcappucare.room.entities.UsuarioEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import com.blorex.appcappucare.repository.sync.EliminacionesPendientesRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -188,6 +190,245 @@ class AuthRepositoryPersistenciaTest {
         assertTrue(repository.eliminarUsuario("a"))
         esperar { guardados() == listOf(b) }; assertEquals(listOf(b), lista().toList())
     }
+    @Test
+    fun eliminacionRemotaPersisteEnRoom() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertTrue(guardados().isEmpty())
+        assertTrue(lista().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaImpideAutenticacion() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertNull(
+            repository.autenticar(u.username, u.password)
+        )
+    }
+
+    @Test
+    fun eliminacionRemotaNoReapareceTrasRecarga() = runBlocking {
+        marcar()
+
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        cargar()
+
+        assertTrue(lista().isEmpty())
+        assertTrue(guardados().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaConservaOtrosUsuarios() = runBlocking {
+        val a = usuario("usuario_a")
+        val b = usuario("usuario_b")
+
+        guardar(a)
+        guardar(b)
+        lista().addAll(listOf(a, b))
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(a.username)
+        )
+
+        assertEquals(listOf(b), guardados())
+        assertEquals(listOf(b), lista().toList())
+    }
+
+    @Test
+    fun eliminacionRemotaIgnoraMayusculas() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota("PRUEBA_AUTH")
+        )
+
+        assertTrue(guardados().isEmpty())
+        assertTrue(lista().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaIgnoraEspacios() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota("  prueba_auth  ")
+        )
+
+        assertTrue(guardados().isEmpty())
+        assertTrue(lista().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaUsuarioInexistente() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota("no_existe")
+        )
+
+        assertEquals(listOf(u), guardados())
+        assertEquals(listOf(u), lista().toList())
+    }
+
+    @Test
+    fun eliminacionRemotaRepetida() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertTrue(guardados().isEmpty())
+        assertTrue(lista().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaRechazaNombreVacio() = runBlocking {
+        val u = usuario()
+        guardar(u)
+        lista().add(u)
+
+        assertFalse(
+            repository.aplicarEliminacionRemota("")
+        )
+
+        assertFalse(
+            repository.aplicarEliminacionRemota("   ")
+        )
+
+        assertEquals(listOf(u), guardados())
+        assertEquals(listOf(u), lista().toList())
+    }
+
+    @Test
+    fun eliminacionRemotaProtegeCuentaTI() = runBlocking {
+        val ti = repository.usuariosPorDefecto.first {
+            it.username == "blorex"
+        }
+
+        guardar(ti)
+        lista().add(ti)
+
+        assertFalse(
+            repository.aplicarEliminacionRemota("blorex")
+        )
+
+        assertFalse(
+            repository.aplicarEliminacionRemota(" BLOREX ")
+        )
+
+        assertEquals(listOf(ti), guardados())
+        assertEquals(listOf(ti), lista().toList())
+    }
+
+    @Test
+    fun eliminacionLocalProtegeCuentaTI() {
+        val ti = repository.usuariosPorDefecto.first {
+            it.username == "blorex"
+        }
+
+        guardar(ti)
+        lista().add(ti)
+
+        assertFalse(repository.eliminarUsuario("blorex"))
+        assertFalse(repository.eliminarUsuario("BLOREX"))
+
+        assertEquals(listOf(ti), guardados())
+        assertEquals(listOf(ti), lista().toList())
+    }
+
+    @Test
+    fun eliminacionRemotaNoGeneraPendientes() = runBlocking {
+        val u = usuario("usuario_remoto_test")
+        guardar(u)
+        lista().add(u)
+
+        val pendientesAntes =
+            EliminacionesPendientesRepository
+                .obtenerUsuariosPendientes(context)
+
+        assertTrue(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertEquals(
+            pendientesAntes,
+            EliminacionesPendientesRepository
+                .obtenerUsuariosPendientes(context)
+        )
+
+        assertTrue(guardados().isEmpty())
+    }
+
+    @Test
+    fun eliminacionRemotaSinBaseDeDatos() = runBlocking {
+        val u = usuario()
+        lista().add(u)
+
+        campoDb.set(repository, null)
+
+        assertFalse(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertEquals(listOf(u), lista().toList())
+    }
+
+    @Test
+    fun eliminacionRemotaManejaErrorDeRoom() = runBlocking {
+        val u = usuario()
+        lista().add(u)
+
+        val simulada = mock(AppRoomDatabase::class.java)
+        val dao = mock(UsuarioDao::class.java)
+
+        `when`(simulada.usuarioDao()).thenReturn(dao)
+
+        `when`(dao.obtenerTodosUsuarios()).thenThrow(
+            IllegalStateException("Error simulado")
+        )
+
+        campoDb.set(repository, simulada)
+
+        assertFalse(
+            repository.aplicarEliminacionRemota(u.username)
+        )
+
+        assertEquals(listOf(u), lista().toList())
+    }
+
     @Test fun cargarSinDbConservaLista() {
         val u = usuario(); lista().add(u); campoDb.set(repository, null)
         repository.cargarDesdeDb(); assertEquals(listOf(u), lista().toList())

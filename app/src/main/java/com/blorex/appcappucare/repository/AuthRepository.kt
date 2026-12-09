@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateListOf
 import com.blorex.appcappucare.model.Usuario
 import com.blorex.appcappucare.room.AppRoomDatabase
 import com.blorex.appcappucare.room.entities.UsuarioEntity
+import com.blorex.appcappucare.repository.sync.EliminacionesPendientesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 import androidx.compose.runtime.getValue
@@ -213,13 +215,90 @@ object AuthRepository {
         return true
     }
 
+    /** Aplica una eliminación recibida desde el servidor. */
+    suspend fun aplicarEliminacionRemota(
+        username: String
+    ): Boolean = withContext(Dispatchers.Main) {
+
+        val nombreUsuario = username.trim()
+
+        if (nombreUsuario.isBlank() ||
+            nombreUsuario.equals("blorex", ignoreCase = true)
+        ) {
+            return@withContext false
+        }
+
+        val db = roomDatabase ?: return@withContext false
+
+        try {
+            withContext(Dispatchers.IO) {
+                val dao = db.usuarioDao()
+
+                val usuarios = dao.obtenerTodosUsuarios()
+
+                for (usuario in usuarios) {
+                    if (usuario.username.equals(
+                            nombreUsuario,
+                            ignoreCase = true
+                        )
+                    ) {
+                        dao.eliminarUsuario(usuario.username)
+                    }
+                }
+            }
+
+            listaUsuarios.removeAll {
+                it.username.equals(
+                    nombreUsuario,
+                    ignoreCase = true
+                )
+            }
+
+            true
+
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "CappuCareAuth",
+                "Error al aplicar eliminación remota",
+                e
+            )
+            false
+        }
+    }
     /** Elimina un usuario de la BD de Room. */
     fun eliminarUsuario(username: String): Boolean {
-        roomDatabase?.let { db ->
+        val usuario = listaUsuarios.firstOrNull {
+            it.username.equals(username.trim(), ignoreCase = true)
+        } ?: return false
+
+        if (usuario.username.equals("blorex", ignoreCase = true)) {
+            return false
+        }
+
+        val context = appContext
+        val db = roomDatabase
+
+        if (db != null) {
+            if (context == null) return false
+
+            val registrado =
+                EliminacionesPendientesRepository.registrarUsuario(
+                    context,
+                    usuario.username
+                )
+
+            if (!registrado) return false
+
             CoroutineScope(Dispatchers.IO).launch {
-                db.usuarioDao().eliminarUsuario(username)
+                db.usuarioDao().eliminarUsuario(usuario.username)
             }
         }
-        return listaUsuarios.removeIf { it.username.equals(username, ignoreCase = true) }
+
+        return listaUsuarios.removeIf {
+            it.username.equals(usuario.username, ignoreCase = true)
+        }
     }
 }

@@ -43,3 +43,7 @@ build/
 # Archivos de registro
 *.log
 node_modules/
+# Archivos generados por el microservicio de usuarios
+/backend/usuarios-service/target/
+/backend/usuarios-service/.idea/
+/backend/usuarios-service/*.db-*

@@ -1,6 +1,12 @@
 package cl.cappucare.backend;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import com.sun.net.httpserver.HttpServer;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+import java.net.InetSocketAddress;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
@@ -20,10 +26,59 @@ class SyncControllerTest {
     private JdbcTemplate db;
     private SyncController controller;
 
+    private HttpServer servidor;
+    private final ObjectMapper json = new ObjectMapper();
+    private volatile Map<String, Object> respuestaRemota = Map.of();
+    private volatile int estadoRemoto = 200;
+    private volatile String metodoRecibido;
+    private volatile String rutaRecibida;
+    private volatile Map<String, Object> cuerpoRecibido;
+
     @BeforeEach
-    void prepararPruebas() {
+    void prepararPruebas() throws IOException {
         db = mock(JdbcTemplate.class);
         controller = new SyncController(db);
+        servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        servidor.createContext("/", exchange -> {
+            try {
+                metodoRecibido = exchange.getRequestMethod();
+                rutaRecibida = exchange.getRequestURI().getPath();
+                byte[] entrada = exchange.getRequestBody().readAllBytes();
+                cuerpoRecibido = entrada.length == 0 ? Map.of() :
+                        json.readValue(entrada, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                if (estadoRemoto == 204) {
+                    exchange.sendResponseHeaders(204, -1);
+                } else {
+                    byte[] salida = json.writeValueAsBytes(respuestaRemota);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(estadoRemoto, salida.length);
+                    exchange.getResponseBody().write(salida);
+                }
+            } finally {
+                exchange.close();
+            }
+        });
+        servidor.start();
+        ReflectionTestUtils.setField(controller, "usuariosUrl",
+                "http://127.0.0.1:" + servidor.getAddress().getPort());
+    }
+
+    @AfterEach
+    void detenerServidor() {
+        if (servidor != null) servidor.stop(0);
+    }
+
+    private void comprobarPeticion(String metodo, String ruta, Map<String, Object> cuerpo) {
+        assertEquals(metodo, metodoRecibido);
+        assertEquals(ruta, rutaRecibida);
+        assertEquals(cuerpo, cuerpoRecibido);
+    }
+
+    private void comprobarConfig(Map<String, Object> datos) {
+        respuestaRemota = Map.of("mensaje", "Configuración guardada");
+        assertNotNull(controller.configPost(datos).get("mensaje"));
+        comprobarPeticion("POST", "/api/configuracion", datos);
+        verifyNoInteractions(db);
     }
 
     private Map<String, Object> productoValido() {
@@ -591,158 +646,77 @@ class SyncControllerTest {
 
     @Test
     void consultarUsuariosSinRegistros() {
-        when(db.queryForList(
-                "SELECT * FROM usuarios"
-        )).thenReturn(List.of());
-
-        var respuesta = controller.usuarios();
-
-        assertEquals(
-                List.of(),
-                respuesta.get("usuarios")
-        );
+        respuestaRemota = Map.of("usuarios", List.of());
+        assertEquals(List.of(), controller.usuarios().get("usuarios"));
+        comprobarPeticion("GET", "/api/usuarios", Map.of());
+        verifyNoInteractions(db);
     }
 
     @Test
     void consultarUsuariosConRegistros() {
-        var usuario = Map.<String, Object>of(
-                "username", "usuario_test",
-                "nombreCompleto", "Usuario de prueba",
-                "rol", "Vendedor"
-        );
-
-        when(db.queryForList(
-                "SELECT * FROM usuarios"
-        )).thenReturn(List.of(usuario));
-
-        var respuesta = controller.usuarios();
-
-        assertEquals(
-                List.of(usuario),
-                respuesta.get("usuarios")
-        );
+        var usuario = Map.of("username", "usuario_test", "rol", "Vendedor");
+        respuestaRemota = Map.of("usuarios", List.of(usuario));
+        assertEquals(List.of(usuario), controller.usuarios().get("usuarios"));
+        comprobarPeticion("GET", "/api/usuarios", Map.of());
+        verifyNoInteractions(db);
     }
 
     // ==================== CONFIGURACION ====================
 
     @Test
     void consultarConfiguracionVacia() {
-        var respuesta = controller.config();
-
-        assertEquals(
-                Map.of(),
-                respuesta.get("configuracion")
-        );
+        var config = Map.of();
+        respuestaRemota = Map.of("configuracion", config);
+        assertEquals(config, controller.config().get("configuracion"));
+        comprobarPeticion("GET", "/api/configuracion", Map.of());
+        verifyNoInteractions(db);
     }
 
     @Test
     void consultarConfiguracionExistente() {
-        when(db.queryForList(
-                "SELECT * FROM configuracion"
-        )).thenReturn(List.of(
-                Map.of(
-                        "clave", "gamaColor",
-                        "valor", "VERDE_SALUD"
-                ),
-                Map.of(
-                        "clave", "logoAppUri",
-                        "valor", "logo.jpg"
-                )
-        ));
-
-        var respuesta = controller.config();
-
-        assertEquals(
-                Map.of(
-                        "gamaColor", "VERDE_SALUD",
-                        "logoAppUri", "logo.jpg"
-                ),
-                respuesta.get("configuracion")
-        );
+        var config = Map.of("gamaColor", "VERDE_SALUD", "logoAppUri", "logo.jpg");
+        respuestaRemota = Map.of("configuracion", config);
+        assertEquals(config, controller.config().get("configuracion"));
+        comprobarPeticion("GET", "/api/configuracion", Map.of());
+        verifyNoInteractions(db);
     }
 
     @Test
     void guardarGamaColor() {
-        controller.configPost(
-                Map.of("gamaColor", "AZUL_HOSPITALARIO")
-        );
-
-        verify(db).update(
-                "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-                "gamaColor",
-                "AZUL_HOSPITALARIO"
-        );
+        comprobarConfig(Map.of("gamaColor", "AZUL_HOSPITALARIO"));
     }
 
     @Test
     void guardarLogoAplicacion() {
-        controller.configPost(
-                Map.of("logoAppUri", "logo.jpg")
-        );
-
-        verify(db).update(
-                "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-                "logoAppUri",
-                "logo.jpg"
-        );
+        comprobarConfig(Map.of("logoAppUri", "logo.jpg"));
     }
 
     @Test
     void guardarConfiguracionCompleta() {
-        controller.configPost(Map.of(
-                "logoAppUri", "logo.jpg",
-                "gamaColor", "VERDE_SALUD"
-        ));
-
-        verify(db).update(
-                "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-                "logoAppUri",
-                "logo.jpg"
-        );
-
-        verify(db).update(
-                "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-                "gamaColor",
-                "VERDE_SALUD"
-        );
+        comprobarConfig(Map.of("logoAppUri", "logo.jpg", "gamaColor", "VERDE_SALUD"));
     }
 
     @Test
-    void configuracionIgnoraCamposDesconocidos() {
-        controller.configPost(
-                Map.of("campoDesconocido", "valor")
-        );
-
-        verifyNoInteractions(db);
+    void configuracionReenviaCamposDesconocidos() {
+        comprobarConfig(Map.of("campoDesconocido", "valor"));
     }
 
     @Test
-    void configuracionIgnoraValoresVacios() {
-        controller.configPost(Map.of(
-                "logoAppUri", "",
-                "gamaColor", ""
-        ));
-
-        verifyNoInteractions(db);
+    void configuracionReenviaValoresVacios() {
+        comprobarConfig(Map.of("logoAppUri", "", "gamaColor", ""));
     }
 
     @Test
-    void configuracionIgnoraValoresNulos() {
+    void configuracionReenviaValoresNulos() {
         Map<String, Object> datos = new HashMap<>();
-
         datos.put("logoAppUri", null);
         datos.put("gamaColor", null);
-
-        controller.configPost(datos);
-
-        verifyNoInteractions(db);
+        comprobarConfig(datos);
     }
 
     @Test
     void guardarConfiguracionRetornaMensaje() {
-        var respuesta = controller.configPost(Map.of());
-
-        assertNotNull(respuesta.get("mensaje"));
+        comprobarConfig(Map.of());
     }
 
     // ==================== SINCRONIZACION ====================
@@ -765,6 +739,7 @@ class SyncControllerTest {
         assertTrue(respuesta.containsKey("productos"));
         assertTrue(respuesta.containsKey("usuarios"));
         assertTrue(respuesta.containsKey("configuracion"));
+        assertTrue(respuesta.containsKey("usuariosEliminados"));
     }
 
     @Test
@@ -927,63 +902,28 @@ class SyncControllerTest {
         usuario.put("fechaRegistro", "08/12/2026");
         usuario.put("horaInicioSesion", "10:00");
 
-        controller.sync(Map.of(
-                "usuarios", List.of(usuario)
-        ));
-
-        verify(db).update(
-                anyString(),
-                eq("usuario_test"),
-                eq("Prueba1234"),
-                eq("Usuario de prueba"),
-                eq("Vendedor"),
-                eq("Ventas y Mostrador"),
-                eq("prueba@example.com"),
-                eq("+56912345678"),
-                eq("Direccion de prueba"),
-                eq("Bodega de prueba"),
-                eq("foto.jpg"),
-                eq("08/12/2026"),
-                eq("10:00")
-        );
+        controller.sync(Map.of("usuarios", List.of(usuario)));
+        comprobarPeticion("POST", "/api/sync", Map.of("usuarios", List.of(usuario)));
+        verify(db).queryForList("SELECT * FROM productos");
+        verifyNoMoreInteractions(db);
     }
 
     @Test
-    void sincronizarUsuarioConValoresPredeterminados() {
-        controller.sync(Map.of(
-                "usuarios",
-                List.of(Map.of("username", "usuario_test"))
-        ));
-
-        verify(db).update(
-                anyString(),
-                eq("usuario_test"),
-                eq("1234"),
-                eq("usuario_test"),
-                eq("Vendedor"),
-                eq("Ventas y Mostrador"),
-                eq(""),
-                eq(""),
-                eq(""),
-                eq("Bodega Central XXXX"),
-                eq(""),
-                eq(""),
-                eq("Sesión Inactiva")
-        );
+    void sincronizarUsuarioMinimoSinAlterarDatos() {
+        var usuarios = List.of(Map.of("username", "usuario_test"));
+        controller.sync(Map.of("usuarios", usuarios));
+        comprobarPeticion("POST", "/api/sync", Map.of("usuarios", usuarios));
+        verify(db).queryForList("SELECT * FROM productos");
+        verifyNoMoreInteractions(db);
     }
 
     @Test
     void sincronizarConfiguracion() {
-        controller.sync(Map.of(
-                "configuracion",
-                Map.of("gamaColor", "PURPURA_SALUD")
-        ));
-
-        verify(db).update(
-                "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-                "gamaColor",
-                "PURPURA_SALUD"
-        );
+        var config = Map.of("gamaColor", "PURPURA_SALUD");
+        controller.sync(Map.of("configuracion", config));
+        comprobarPeticion("POST", "/api/sync", Map.of("usuarios", List.of(), "configuracion", config));
+        verify(db).queryForList("SELECT * FROM productos");
+        verifyNoMoreInteractions(db);
     }
 
     @Test
@@ -999,35 +939,15 @@ class SyncControllerTest {
 
     @Test
     void sincronizacionRetornaTotalUsuarios() {
-        when(db.queryForList(
-                "SELECT * FROM usuarios"
-        )).thenReturn(List.of(
-                Map.of("username", "usuario1"),
-                Map.of("username", "usuario2")
-        ));
-
-        var respuesta = controller.sync(Map.of());
-
-        assertEquals(2, respuesta.get("totalUsuarios"));
+        respuestaRemota = Map.of("usuarios", List.of(Map.of("username", "usuario1"), Map.of("username", "usuario2")));
+        assertEquals(2, controller.sync(Map.of()).get("totalUsuarios"));
     }
 
     @Test
     void sincronizacionRetornaConfiguracionAlmacenada() {
-        when(db.queryForList(
-                "SELECT * FROM configuracion"
-        )).thenReturn(List.of(
-                Map.of(
-                        "clave", "gamaColor",
-                        "valor", "VERDE_SALUD"
-                )
-        ));
-
-        var respuesta = controller.sync(Map.of());
-
-        assertEquals(
-                Map.of("gamaColor", "VERDE_SALUD"),
-                respuesta.get("configuracion")
-        );
+        var config = Map.of("gamaColor", "VERDE_SALUD");
+        respuestaRemota = Map.of("configuracion", config);
+        assertEquals(config, controller.sync(Map.of()).get("configuracion"));
     }
 
     // ==================== SUBIDA DE IMAGENES ====================
@@ -1177,5 +1097,63 @@ class SyncControllerTest {
                     "uploads", respuesta.get("filename")
             ));
         }
+    }
+
+    @Test
+    void eliminarUsuarioRemoto() {
+        respuestaRemota = Map.of("mensaje", "Usuario eliminado correctamente");
+        var respuesta = controller.eliminarUsuario("usuario_test");
+        assertEquals(HttpStatus.OK, respuesta.getStatusCode());
+        assertEquals(respuestaRemota, respuesta.getBody());
+        comprobarPeticion("DELETE", "/api/usuarios/usuario_test", Map.of());
+        verifyNoInteractions(db);
+    }
+
+    @Test
+    void eliminarUsuarioProtegidoRetorna403() {
+        estadoRemoto = 403;
+        assertEquals(HttpStatus.FORBIDDEN, controller.eliminarUsuario("blorex").getStatusCode());
+        comprobarPeticion("DELETE", "/api/usuarios/blorex", Map.of());
+        verifyNoInteractions(db);
+    }
+
+    @Test
+    void eliminarUsuarioServicioNoDisponible() {
+        servidor.stop(0);
+        servidor = null;
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, controller.eliminarUsuario("usuario_test").getStatusCode());
+    }
+
+    @Test
+    void consultarUsuariosServicioNoDisponible() {
+        servidor.stop(0);
+        servidor = null;
+        var error = assertThrows(ResponseStatusException.class, () -> controller.usuarios());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
+    }
+
+    @Test
+    void sincronizacionServicioRetornaError() {
+        estadoRemoto = 500;
+        var error = assertThrows(ResponseStatusException.class, () -> controller.sync(Map.of()));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
+    }
+
+    @Test
+    void consultarUsuariosRespuestaVacia() {
+        estadoRemoto = 204;
+        var error = assertThrows(ResponseStatusException.class, () -> controller.usuarios());
+        assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+    }
+
+    @Test
+    void sincronizacionReenviaUsuariosEliminados() {
+        respuestaRemota = Map.of("usuariosEliminados", List.of("usuario_test"));
+        assertEquals(List.of("usuario_test"), controller.sync(Map.of()).get("usuariosEliminados"));
+    }
+
+    @Test
+    void sincronizacionSinUsuariosEliminadosRetornaListaVacia() {
+        assertEquals(List.of(), controller.sync(Map.of()).get("usuariosEliminados"));
     }
 }

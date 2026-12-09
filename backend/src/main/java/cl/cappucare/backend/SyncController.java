@@ -1,7 +1,13 @@
-
 package cl.cappucare.backend;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.*;
@@ -16,6 +22,30 @@ import java.io.IOException;
 public class SyncController {
 
  private final JdbcTemplate db;
+
+ @Value("${cappucare.usuarios.url:http://localhost:3001}")
+ private String usuariosUrl = "http://localhost:3001";
+
+ private Map<String, Object> llamarUsuarios(String ruta, Map<String, Object> payload) {
+  var factory = new SimpleClientHttpRequestFactory();
+  factory.setConnectTimeout(3000);
+  factory.setReadTimeout(5000);
+  var cliente = RestClient.builder().baseUrl(usuariosUrl).requestFactory(factory).build();
+  var tipo = new ParameterizedTypeReference<Map<String, Object>>() {};
+  try {
+   var respuesta = payload == null
+           ? cliente.get().uri(ruta).retrieve().body(tipo)
+           : cliente.post().uri(ruta).contentType(MediaType.APPLICATION_JSON)
+                   .body(payload).retrieve().body(tipo);
+   if (respuesta == null) {
+    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Respuesta vacía del servicio de usuarios");
+   }
+   return respuesta;
+  } catch (RestClientException e) {
+   throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de usuarios no disponible", e);
+  }
+ }
+
 
  public SyncController(JdbcTemplate db) {
   this.db = db;
@@ -230,58 +260,46 @@ public class SyncController {
 
  @GetMapping("/usuarios")
  public Map<String, Object> usuarios() {
-  return Map.of(
-          "usuarios",
-          db.queryForList("SELECT * FROM usuarios")
-  );
+  return llamarUsuarios("/api/usuarios", null);
  }
 
- // ==================== CONFIGURACIÓN ====================
+ @DeleteMapping("/usuarios/{username}")
+ public ResponseEntity<Map<String, Object>> eliminarUsuario(
+         @PathVariable String username) {
 
- @GetMapping("/configuracion")
- public Map<String, Object> config() {
-  return Map.of("configuracion", configMap());
- }
+  var factory = new SimpleClientHttpRequestFactory();
+  factory.setConnectTimeout(3000);
+  factory.setReadTimeout(5000);
 
- private Map<String, Object> configMap() {
+  var cliente = RestClient.builder()
+          .baseUrl(usuariosUrl)
+          .requestFactory(factory)
+          .build();
 
-  Map<String, Object> result = new HashMap<>();
+  var tipo = new ParameterizedTypeReference<Map<String, Object>>() {};
 
-  db.queryForList("SELECT * FROM configuracion")
-          .forEach(r -> result.put(
-                  r.get("clave").toString(),
-                  r.get("valor")
-          ));
-
-  return result;
- }
-
- private void guardarConfig(Map<String, Object> m) {
-
-  for (String key : List.of("logoAppUri", "gamaColor")) {
-
-   Object v = m.get(key);
-
-   if (v != null && !v.toString().isEmpty()) {
-    db.update(
-            "INSERT OR REPLACE INTO configuracion(clave,valor) VALUES(?,?)",
-            key,
-            v.toString()
-    );
-   }
+  try {
+   return cliente.delete()
+           .uri("/api/usuarios/{username}", username)
+           .retrieve()
+           .toEntity(tipo);
+  } catch (RestClientResponseException e) {
+   return ResponseEntity.status(e.getStatusCode())
+           .body(Map.of("mensaje", "No se pudo eliminar el usuario"));
+  } catch (RestClientException e) {
+   return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+           .body(Map.of("mensaje", "Servicio de usuarios no disponible"));
   }
  }
 
+ @GetMapping("/configuracion")
+ public Map<String, Object> config() {
+  return llamarUsuarios("/api/configuracion", null);
+ }
+
  @PostMapping("/configuracion")
- public Map<String, Object> configPost(
-         @RequestBody Map<String, Object> m) {
-
-  guardarConfig(m);
-
-  return Map.of(
-          "mensaje",
-          "Configuración de marca guardada en el servidor"
-  );
+ public Map<String, Object> configPost(@RequestBody Map<String, Object> m) {
+  return llamarUsuarios("/api/configuracion", m);
  }
 
  // ==================== SINCRONIZACIÓN MANUAL ====================
@@ -306,36 +324,14 @@ public class SyncController {
    );
   }
 
-  for (var u : items(payload.get("usuarios"))) {
-
-   db.update(
-           "INSERT OR REPLACE INTO usuarios(username,password,nombreCompleto,rol,categoriaCargo,email,telefono,direccion,ubicacionBodega,fotoPerfilUrl,fechaRegistro,horaInicioSesion) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-           str(u, "username", ""),
-           str(u, "password", "1234"),
-           str(u, "nombreCompleto", str(u, "username", "")),
-           str(u, "rol", "Vendedor"),
-           str(u, "categoriaCargo", "Ventas y Mostrador"),
-           str(u, "email", ""),
-           str(u, "telefono", ""),
-           str(u, "direccion", ""),
-           str(u, "ubicacionBodega", "Bodega Central XXXX"),
-           str(u, "fotoPerfilUrl", ""),
-           str(u, "fechaRegistro", ""),
-           str(u, "horaInicioSesion", "Sesión Inactiva")
-   );
-  }
-
+  Map<String, Object> datosUsuarios = new HashMap<>();
+  datosUsuarios.put("usuarios", items(payload.get("usuarios")));
   if (payload.get("configuracion") instanceof Map<?, ?> cfg) {
-
-   Map<String, Object> c = new HashMap<>();
-
-   cfg.forEach((k, v) -> c.put(k.toString(), v));
-
-   guardarConfig(c);
+   datosUsuarios.put("configuracion", cfg);
   }
-
+  var remoto = llamarUsuarios("/api/sync", datosUsuarios);
   var p = productos();
-  var u = db.queryForList("SELECT * FROM usuarios");
+  var u = items(remoto.get("usuarios"));
 
   Map<String, Object> result = new LinkedHashMap<>();
 
@@ -346,7 +342,8 @@ public class SyncController {
   result.put("totalUsuarios", u.size());
   result.put("productos", p);
   result.put("usuarios", u);
-  result.put("configuracion", configMap());
+  result.put("usuariosEliminados", remoto.getOrDefault("usuariosEliminados", List.of()));
+  result.put("configuracion", remoto.getOrDefault("configuracion", Map.of()));
 
   return result;
  }

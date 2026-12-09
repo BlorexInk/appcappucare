@@ -2,7 +2,7 @@
 
 **CappuCare** es una aplicación móvil Android orientada a la gestión y consulta de un catálogo de insumos médicos. Integra funciones de inventario, carrito de compras, administración de usuarios y un asistente de inteligencia artificial que permite encontrar productos y obtener recomendaciones a partir del catálogo.
 
-El proyecto utiliza Spring Boot como único backend y Room como sistema de persistencia local.
+El proyecto utiliza dos servicios independientes desarrollados con Java 17 y Spring Boot, cada uno con su propia base de datos SQLite, y Room como sistema de persistencia local en Android.
 
 ## Funcionalidades
 
@@ -13,7 +13,8 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 - Sincronización automática de productos con el servidor.
 - Sincronización manual de productos, usuarios y configuración.
 - Modos de funcionamiento online y offline.
-- Registro de eliminaciones pendientes cuando no existe conexión.
+- Registro de eliminaciones pendientes de productos y usuarios cuando no existe conexión.
+- Sincronización de eliminaciones de usuarios y prevención de su reaparición mediante registros persistentes en el servidor.
 - Conservación de productos locales ante fallos de conexión.
 - Captura y selección de fotografías mediante cámara y galería.
 - Almacenamiento local de fotografías para su consulta sin conexión.
@@ -44,8 +45,8 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 | Interfaz | Jetpack Compose / Material 3 |
 | Arquitectura móvil | MVVM |
 | Persistencia local | Room / SQLite |
-| Backend | Java 17, Spring Boot 3.3.13 |
-| Base de datos del servidor | SQLite |
+| Servicios backend | Java 17, Spring Boot 3.3.13 (puertos 3000 y 3001) |
+| Bases de datos del servidor | SQLite independiente por servicio |
 | Comunicación con el servidor | API REST |
 | Documentación de API | Swagger / OpenAPI |
 | Inteligencia artificial | Google Gemini |
@@ -59,7 +60,8 @@ El proyecto utiliza Spring Boot como único backend y Room como sistema de persi
 
 ```
 app/        Aplicación móvil Android
-backend/    Backend Spring Boot
+backend/    Servicio principal Spring Boot (3000)
+  usuarios-service/  Servicio independiente de usuarios (3001)
 gradle/     Configuración de Gradle
 README.md   Documentación del proyecto
 ```
@@ -70,7 +72,7 @@ La aplicación móvil utiliza una arquitectura MVVM, separando la interfaz de us
 
 Los repositorios administran las operaciones relacionadas con productos, usuarios, solicitudes y configuración de la aplicación.
 
-Spring Boot centraliza las operaciones del servidor mediante endpoints REST y utiliza SQLite para almacenar información de manera persistente.
+El servicio principal Spring Boot (3000) administra inventario, medicamentos, imágenes e integración con Gemini. El servicio de usuarios (3001) administra usuarios, configuración y registros de eliminación. Ambos disponen de persistencia SQLite independiente. El servicio principal delega las operaciones de usuarios y configuración mediante RestClient; Android mantiene una única dirección de servidor (puerto 3000).
 
 La aplicación utiliza Room para conservar información localmente y permitir el funcionamiento sin conexión.
 
@@ -78,9 +80,9 @@ Las validaciones de formularios se encuentran separadas de los componentes visua
 
 La integración con Gemini se realiza desde el backend, evitando almacenar la clave de la API directamente en la aplicación móvil.
 
-La consulta de openFDA se realiza directamente desde Android mediante Retrofit, con separación entre cliente de red, repositorio, ViewModel e interfaz Compose. No requiere un segundo backend.
+La consulta de openFDA se realiza directamente desde Android mediante Retrofit, con separación entre cliente de red, repositorio, ViewModel e interfaz Compose. No requiere un servicio backend adicional para esta consulta.
 
-El servidor actual corresponde a una única aplicación Spring Boot con controladores REST. La necesidad de desplegar microservicios independientes queda pendiente de aclaración con el docente.
+Los dos servicios se compilan y ejecutan de manera independiente mediante Maven. No se utiliza Node.js. Si el servicio de usuarios no está disponible, las consultas delegadas pueden responder HTTP 503, mientras que las consultas de inventario del servicio principal pueden seguir funcionando. No se implementan transacciones distribuidas entre las bases de datos.
 
 ## Requisitos
 
@@ -92,9 +94,20 @@ El servidor actual corresponde a una única aplicación Spring Boot con controla
 - Conexión a internet para utilizar Gemini y openFDA.
 - Clave válida de la API de Gemini.
 
-## Ejecutar el backend
+## Ejecutar los servicios backend
 
-Desde la raíz del repositorio, abrir PowerShell y ejecutar:
+Desde la raíz del repositorio, abrir dos terminales PowerShell independientes.
+
+### Terminal 1: servicio de usuarios
+
+```powershell
+cd .\backend\usuarios-service
+mvn spring-boot:run
+```
+
+El servicio se ejecuta en el puerto 3001 y utiliza su propia base de datos SQLite. Esperar a que termine de iniciar.
+
+### Terminal 2: servicio principal
 
 ```powershell
 cd .\backend
@@ -102,23 +115,20 @@ $env:GEMINI_API_KEY = "TU_CLAVE_DE_GEMINI"
 mvn spring-boot:run
 ```
 
-El servidor se ejecuta en el puerto 3000.
+El servicio principal se ejecuta en el puerto 3000. La dirección interna del servicio de usuarios se configura mediante `CAPPUCARE_USUARIOS_URL`, cuyo valor predeterminado es `http://localhost:3001`.
 
-Las variables de entorno configuradas mediante PowerShell permanecen disponibles durante la sesión actual de la terminal.
+Las variables de entorno configuradas mediante PowerShell permanecen disponibles durante la sesión actual de la terminal. Mantener ambas terminales abiertas mientras se utiliza el modo online.
 
-### Comprobar el servidor
+### Comprobar los servicios
 
-Consultar los productos almacenados:
-
-```
-http://localhost:3000/api/productos
-```
-
-Acceder a la documentación Swagger:
-
-```
-http://localhost:3000/swagger-ui/index.html
-```
+| Recurso | Dirección |
+|---|---|
+| Swagger principal | http://localhost:3000/swagger-ui/index.html |
+| Swagger usuarios | http://localhost:3001/swagger-ui/index.html |
+| Inventario | http://localhost:3000/api/productos |
+| Usuarios mediante servicio principal | http://localhost:3000/api/usuarios |
+| Usuarios mediante servicio independiente | http://localhost:3001/api/usuarios |
+| Configuración mediante servicio independiente | http://localhost:3001/api/configuracion |
 
 Comprobar la configuración del asistente:
 
@@ -178,7 +188,7 @@ Si una operación no puede completarse en el servidor debido a un fallo de conex
 
 ### Sincronización manual
 
-Permite enviar al servidor los productos, usuarios y configuraciones almacenados localmente, además de procesar las eliminaciones pendientes de productos.
+Permite enviar al servidor los productos, usuarios y configuraciones almacenados localmente, además de procesar las eliminaciones pendientes de productos y usuarios. Las eliminaciones pendientes de usuarios se envían antes de sincronizar los registros locales. El servicio de usuarios conserva los nombres eliminados en `usuarios_eliminados` y los devuelve mediante `usuariosEliminados` en la respuesta de sincronización. Android aplica estas eliminaciones en Room y en su lista local sin generar una nueva eliminación pendiente.
 
 Si se produce un fallo de conexión, los datos locales se conservan y el usuario puede intentar nuevamente la sincronización.
 
@@ -232,6 +242,8 @@ El personal de TI puede:
 La cuenta principal de TI dispone de restricciones que impiden su eliminación y modificación de rol desde el formulario de gestión.
 
 Al editar un usuario, dejar el campo de contraseña vacío permite conservar su contraseña actual.
+
+Las eliminaciones locales de usuarios se registran para su posterior sincronización. El servicio de usuarios impide que una copia antigua vuelva a crear un usuario eliminado y rechaza la eliminación de la cuenta principal `blorex` con HTTP 403. Los nombres eliminados no se pueden reutilizar mediante la sincronización ordinaria; no existe un mecanismo de restauración de estos registros. La protección de eliminación no equivale a autorización general de la API.
 
 ## Validación de formularios
 
@@ -358,7 +370,7 @@ La fotografía del menú lateral se actualiza durante la sesión activa cuando s
 
 La persistencia de fotografías de perfil es local. Su transferencia entre dispositivos y la limpieza automática de imágenes antiguas no forman parte de la implementación actual.
 
-## Endpoints principales
+## Endpoints principales (puerto 3000)
 
 | Método | Ruta | Descripción |
 |---|---|---|
@@ -366,7 +378,8 @@ La persistencia de fotografías de perfil es local. Su transferencia entre dispo
 | POST | `/api/productos` | Crear un producto. |
 | PUT | `/api/productos/{codigo}` | Actualizar un producto existente. |
 | DELETE | `/api/productos/{codigo}` | Eliminar un producto. |
-| GET | `/api/usuarios` | Consultar usuarios. |
+| GET | `/api/usuarios` | Consultar usuarios mediante el servicio de usuarios. |
+| DELETE | `/api/usuarios/{username}` | Delegar la eliminación de un usuario. |
 | POST | `/api/sync` | Sincronizar productos, usuarios y configuración. |
 | GET | `/api/configuracion` | Consultar configuración. |
 | POST | `/api/configuracion` | Guardar configuración. |
@@ -376,7 +389,17 @@ La persistencia de fotografías de perfil es local. Su transferencia entre dispo
 
 El backend también conserva endpoints asociados al módulo de medicamentos. El inventario principal utiliza `/api/productos`.
 
-La documentación de los endpoints disponibles puede consultarse mediante Swagger.
+### Servicio de usuarios (puerto 3001)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/usuarios` | Consultar usuarios. |
+| DELETE | `/api/usuarios/{username}` | Eliminar un usuario y conservar el registro de eliminación. |
+| GET | `/api/configuracion` | Consultar configuración. |
+| POST | `/api/configuracion` | Guardar configuración. |
+| POST | `/api/sync` | Sincronizar usuarios y configuración; devolver usuarios eliminados. |
+
+La documentación de los endpoints disponibles puede consultarse mediante Swagger en ambos servicios.
 
 ## Asistente de inteligencia artificial
 
@@ -409,9 +432,16 @@ cd .\backend
 mvn clean compile
 ```
 
-Para ejecutar las pruebas unitarias del backend:
+Para ejecutar las pruebas unitarias del servicio principal:
 
 ```powershell
+mvn test
+```
+
+Desde la raíz del repositorio, ejecutar las pruebas del servicio de usuarios en una terminal independiente:
+
+```powershell
+cd .\backend\usuarios-service
 mvn test
 ```
 
@@ -468,6 +498,10 @@ Para ejecutar las pruebas unitarias de Android:
 - Restricción de acceso al módulo de Gestión de Usuarios.
 - Protección de la cuenta principal de TI.
 - Eliminación de usuarios.
+- Sincronización de creación, edición y eliminación de usuarios entre Android y los servicios.
+- Comprobación de que los usuarios eliminados no reaparecen al sincronizar.
+- Rechazo HTTP 403 al intentar eliminar la cuenta principal de TI.
+- Comprobación de indisponibilidad del servicio de usuarios y recuperación de las consultas al reiniciarlo.
 
 #### Perfiles y solicitudes
 
@@ -523,21 +557,22 @@ Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los req
 
 | Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
 |---|---:|---:|---:|---:|
-| Aplicación Android | 784 | 784 | 0 | 0 |
-| SyncController | 79 | 79 | 0 | 0 |
+| Aplicación Android | 834 | 834 | 0 | 0 |
+| SyncController | 87 | 87 | 0 | 0 |
 | MedicamentoController | 15 | 15 | 0 | 0 |
 | IaController | 39 | 39 | 0 | 0 |
-| Total | 917 | 917 | 0 | 0 |
+| UsuariosController | 32 | 32 | 0 | 0 |
+| Total | 1007 | 1007 | 0 | 0 |
 
 Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
 
-#### Cobertura del backend
+#### Cobertura del servicio principal
 
 | Indicador | Cobertura |
 |---|---:|
 | Instrucciones | 93% |
 | Ramas | 85% |
-| Líneas de código | 94,5% |
+| Líneas de código | 94,59% |
 | MedicamentoController - instrucciones | 100% |
 | MedicamentoController - ramas | 100% |
 | SyncController - instrucciones | 100% |
@@ -546,6 +581,19 @@ Los resultados corresponden a ejecuciones independientes de las pruebas de Andro
 Las pruebas del backend comprueban las operaciones CRUD, validaciones de datos, sincronización, configuración, carga de imágenes y procesamiento de consultas mediante el asistente de inteligencia artificial.
 
 Las pruebas de integración con Gemini utilizan respuestas simuladas, evitando depender de una conexión real con el servicio externo durante su ejecución.
+
+#### Cobertura del servicio de usuarios
+
+| Indicador | Cobertura |
+|---|---:|
+| Instrucciones | 98% |
+| Ramas | 96% |
+| Líneas de código | 96,30% |
+| UsuariosController - instrucciones | 100% |
+| UsuariosController - ramas | 96% |
+| UsuariosController - líneas | 100% |
+
+Las 32 pruebas del servicio de usuarios comprueban consultas, configuración, sincronización y eliminación de usuarios. Las pruebas de controladores con Mockito no sustituyen las comprobaciones funcionales con las bases de datos y los servicios en ejecución.
 
 #### Pruebas de la aplicación Android
 
@@ -571,17 +619,17 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 
 Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. Se ampliaron las pruebas de persistencia, sincronización, clientes HTTP, ViewModels y validadores.
 
-Resultados del informe XML de JaCoCo del 8 de diciembre de 2026:
+Resultados de cobertura del 9 de diciembre de 2026:
 
 | Métrica | Cubiertas (lógica seleccionada) | Total seleccionado | Cobertura seleccionada | Cobertura global Android |
 |---|---:|---:|---:|---:|
-| Instrucciones | 12594 | 13804 | 91,23% | 20,33% |
-| Líneas | 2376 | 2558 | 92,89% | 30,29% |
-| Ramas | 671 | 759 | 88,41% | 38,23% |
+| Instrucciones | — | — | — | 21,05% |
+| Líneas | 2492 | 2698 | 92,36% | 31,21% |
+| Ramas | — | — | — | 39,26% |
 
 El cálculo seleccionado suma los contadores de los paquetes `model`, `network`, `repository`, `repository.api`, `repository.sync`, `room`, `room.dao`, `room.entities`, `utils` y `viewmodel`, bajo `com.blorex.appcappucare`. No corresponde a un promedio simple de porcentajes. Se excluyen los paquetes `ui` y el paquete principal, sin eliminar sus datos del informe global.
 
-Los cinco validadores alcanzan el 100% de instrucciones, líneas y ramas. El alcance seleccionado supera el objetivo del 80% en las tres métricas. Sin embargo, algunas decisiones funcionales permanecen en la interfaz y el paquete principal; por tanto, el resultado no equivale a una cobertura del 91,23% de toda la aplicación ni garantiza por sí solo el cumplimiento del criterio del docente.
+La cobertura de líneas de los diez paquetes seleccionados supera el objetivo del 80%. Los contadores exactos de instrucciones y ramas del alcance seleccionado deben verificarse nuevamente en el XML actualizado antes de consignar sus porcentajes ponderados. Algunas decisiones funcionales permanecen en la interfaz y el paquete principal; por tanto, la cobertura seleccionada no equivale a la cobertura de toda la aplicación ni garantiza por sí sola el cumplimiento del criterio del docente.
 
 #### Generar informe de cobertura del backend
 
@@ -589,6 +637,16 @@ Desde la raíz del repositorio:
 
 ```powershell
 cd .\backend
+mvn clean verify
+Invoke-Item .\target\site\jacoco\index.html
+```
+
+#### Generar informe de cobertura del servicio de usuarios
+
+Desde la raíz del repositorio, en otra terminal:
+
+```powershell
+cd .\backend\usuarios-service
 mvn clean verify
 Invoke-Item .\target\site\jacoco\index.html
 ```
@@ -609,12 +667,12 @@ Los informes de cobertura se generan localmente y no se incluyen en el repositor
 
 El 8 de diciembre de 2026 se completaron satisfactoriamente nueve comprobaciones de regresión informadas por el equipo: inicio de sesión, CRUD de productos, persistencia tras reinicio, sincronización con Spring Boot, carrito y stock, venta simulada e historial, usuarios y perfiles, Gemini y openFDA. La consulta de ibuprofen devolvió cinco resultados; ibuprofeno en español no obtuvo coincidencias.
 
-Estas comprobaciones manuales son independientes de las 917 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
+El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. Estas comprobaciones manuales son independientes de las 1007 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
 
 ## Preparación para la presentación
 
-- Ejecutar el backend y la aplicación Android.
-- Explicar la arquitectura y estructura del proyecto.
+- Ejecutar ambos servicios Spring Boot y la aplicación Android.
+- Explicar la arquitectura, las responsabilidades de cada servicio y sus bases de datos independientes.
 - Demostrar las operaciones CRUD.
 - Explicar la persistencia local y remota.
 - Demostrar los modos online y offline.

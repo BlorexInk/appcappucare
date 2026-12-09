@@ -284,6 +284,44 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun eliminarUsuarioConEspacios() {
+        assertTrue(
+            AuthRepository.eliminarUsuario("  test_auth  ")
+        )
+
+        assertNull(
+            AuthRepository.buscarPorUsernameOEmail("test_auth")
+        )
+    }
+
+    @Test
+    fun eliminarUsuarioVacio() {
+        assertFalse(
+            AuthRepository.eliminarUsuario("")
+        )
+
+        assertEquals(
+            usuarioPrueba,
+            AuthRepository.buscarPorUsernameOEmail("test_auth")
+        )
+    }
+
+    @Test
+    fun eliminarUsuarioRepetidamente() {
+        assertTrue(
+            AuthRepository.eliminarUsuario("test_auth")
+        )
+
+        assertFalse(
+            AuthRepository.eliminarUsuario("test_auth")
+        )
+
+        assertNull(
+            AuthRepository.buscarPorUsernameOEmail("test_auth")
+        )
+    }
+
+    @Test
     fun eliminarUsuarioExistente() {
         assertTrue(
             AuthRepository.eliminarUsuario("test_auth")

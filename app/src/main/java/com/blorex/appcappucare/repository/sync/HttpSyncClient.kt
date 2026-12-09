@@ -36,6 +36,49 @@ data class ResultadoSync(
  * y sincronización bidireccional JSON de productos, usuarios y configuración entre la app Android y el Servidor Backend REST API.
  */
 object HttpSyncClient {
+    suspend fun eliminarUsuarioServidor(
+        baseUrl: String,
+        username: String
+    ): Boolean = withContext(Dispatchers.IO) {
+
+        if (username.isBlank() ||
+            username.trim().equals("blorex", ignoreCase = true)
+        ) {
+            return@withContext false
+        }
+
+        try {
+            val base = baseUrl.trim().trimEnd('/')
+            val usuarioSeguro = Uri.encode(username.trim())
+
+            val url = URL("$base/api/usuarios/$usuarioSeguro")
+            val conexion = url.openConnection() as HttpURLConnection
+
+            try {
+                conexion.requestMethod = "DELETE"
+                conexion.connectTimeout = 10000
+                conexion.readTimeout = 10000
+
+                val respuesta = conexion.responseCode
+
+                respuesta in 200..299
+
+            } finally {
+                conexion.disconnect()
+            }
+
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "CappuCareSync",
+                "Error al eliminar usuario del servidor",
+                e
+            )
+            false
+        }
+    }
+
     suspend fun guardarProductoServidor(
         baseUrl: String,
         producto: Producto,
@@ -195,7 +238,41 @@ object HttpSyncClient {
                 }
             }
 
-            val todosLosUsuarios = AuthRepository.obtenerUsuarios()
+            val usuariosPendientes =
+                EliminacionesPendientesRepository
+                    .obtenerUsuariosPendientes(context)
+
+            for (username in usuariosPendientes) {
+
+                val eliminado = eliminarUsuarioServidor(
+                    baseUrl = baseUrl,
+                    username = username
+                )
+
+                if (!eliminado) {
+                    return@withContext ResultadoSync(
+                        exitoso = false,
+                        mensaje = "No se pudo completar la eliminación del usuario: $username"
+                    )
+                }
+
+                if (!EliminacionesPendientesRepository
+                        .quitarUsuario(context, username)
+                ) {
+                    return@withContext ResultadoSync(
+                        exitoso = false,
+                        mensaje = "No se pudo actualizar el registro de usuarios eliminados."
+                    )
+                }
+            }
+
+            val todosLosUsuarios = withContext(Dispatchers.Main) {
+                AuthRepository.obtenerUsuarios().filterNot { usuario ->
+                    usuariosPendientes.any {
+                        it.equals(usuario.username, ignoreCase = true)
+                    }
+                }
+            }
             val productosProcesados = mutableListOf<Producto>()
 
 
@@ -311,11 +388,52 @@ object HttpSyncClient {
                 val responseText = conn.inputStream.bufferedReader().use(BufferedReader::readText)
                 val jsonResponse = JSONObject(responseText)
 
+                // Aplicar eliminaciones remotas de usuarios
+                val usuariosEliminados = mutableSetOf<String>()
+
+                val arrayEliminados =
+                    jsonResponse.optJSONArray("usuariosEliminados")
+
+                if (arrayEliminados != null) {
+                    for (i in 0 until arrayEliminados.length()) {
+
+                        val username =
+                            arrayEliminados.getString(i).trim()
+
+                        if (username.isBlank() ||
+                            username.equals("blorex", ignoreCase = true)
+                        ) {
+                            continue
+                        }
+
+                        val eliminado =
+                            AuthRepository.aplicarEliminacionRemota(username)
+
+                        if (!eliminado) {
+                            return@withContext ResultadoSync(
+                                exitoso = false,
+                                mensaje = "No se pudo aplicar la eliminación remota de $username"
+                            )
+                        }
+
+                        usuariosEliminados.add(username)
+                    }
+                }
+
                 // 6. Sincronizar usuarios devueltos por el servidor
                 if (jsonResponse.has("usuarios")) {
                     val arrayRespuestaUsers = jsonResponse.getJSONArray("usuarios")
                     for (i in 0 until arrayRespuestaUsers.length()) {
                         val item = arrayRespuestaUsers.getJSONObject(i)
+
+                        val username = item.getString("username")
+
+                        if (usuariosEliminados.any {
+                                it.equals(username, ignoreCase = true)
+                            }
+                        ) {
+                            continue
+                        }
                         val emailAjustado = item.optString("email", "blorexink@gmail.com")
                             .ifBlank { "blorexink@gmail.com" }
                         val uServidor = Usuario(
@@ -338,7 +456,9 @@ object HttpSyncClient {
                             fechaRegistro = item.optString("fechaRegistro", "20/10/2026"),
                             horaInicioSesion = item.optString("horaInicioSesion", "Sesión Inactiva")
                         )
-                        AuthRepository.guardarOActualizarUsuario(uServidor)
+                        withContext(Dispatchers.Main) {
+                            AuthRepository.guardarOActualizarUsuario(uServidor)
+                        }
                     }
                 }
 
