@@ -13,8 +13,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.annotation.Config
 import java.text.NumberFormat
+import java.io.File
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -36,6 +38,8 @@ class CompartirUtilsTest {
 
     @Before
     fun prepararPrueba() {
+        ShadowLog.stream = System.out
+
         activity = Robolectric
             .buildActivity(Activity::class.java)
             .setup()
@@ -303,20 +307,148 @@ class CompartirUtilsTest {
         )
     }
 
+
     @Test
+    @Suppress("DEPRECATION")
     fun compartirImagenFileConstruyeIntentDeImagen() {
+        val archivo = File.createTempFile(
+            "producto_prueba_",
+            ".jpg",
+            activity.filesDir
+        )
+
+        val uriSegura = Uri.parse(
+            "content://${activity.packageName}.fileprovider/files/${archivo.name}"
+        )
+
+        try {
+            archivo.writeBytes(byteArrayOf(1, 2, 3, 4))
+
+            org.mockito.Mockito.mockStatic(
+                androidx.core.content.FileProvider::class.java
+            ).use { proveedor ->
+
+                proveedor.`when`<Uri> {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        activity,
+                        "${activity.packageName}.fileprovider",
+                        archivo
+                    )
+                }.thenReturn(uriSegura)
+
+                val intent = obtenerIntent(
+                    producto.copy(
+                        imagenes = listOf(
+                            Uri.fromFile(archivo).toString()
+                        )
+                    )
+                )
+
+                val uri = intent.getParcelableExtra<Uri>(
+                    Intent.EXTRA_STREAM
+                )
+
+                assertEquals("image/*", intent.type)
+                assertEquals(uriSegura, uri)
+                assertEquals("content", uri?.scheme)
+
+                assertEquals(
+                    "${activity.packageName}.fileprovider",
+                    uri?.authority
+                )
+
+                assertTrue(
+                    intent.flags and
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+                )
+
+                assertEquals(
+                    uri,
+                    intent.clipData?.getItemAt(0)?.uri
+                )
+
+                proveedor.verify {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        activity,
+                        "${activity.packageName}.fileprovider",
+                        archivo
+                    )
+                }
+            }
+        } finally {
+            archivo.delete()
+        }
+    }
+
+    @Test
+    fun compartirArchivoInexistenteMantieneTextoPlano() {
+        val archivo = File(
+            activity.filesDir,
+            "imagen_inexistente.jpg"
+        )
+
+        archivo.delete()
+
         val intent = obtenerIntent(
             producto.copy(
                 imagenes = listOf(
-                    "file:///imagenes/producto.jpg"
+                    Uri.fromFile(archivo).toString()
                 )
             )
         )
 
-        assertEquals("image/*", intent.type)
+        assertEquals("text/plain", intent.type)
+        assertFalse(intent.hasExtra(Intent.EXTRA_STREAM))
+    }
+
+    @Test
+    fun compartirImagenContentIncluyeClipData() {
+        val uri = Uri.parse(
+            "content://imagenes/producto.jpg"
+        )
+
+        val intent = obtenerIntent(
+            producto.copy(
+                imagenes = listOf(uri.toString())
+            )
+        )
+
+        assertNotNull(intent.clipData)
+
+        assertEquals(
+            uri,
+            intent.clipData?.getItemAt(0)?.uri
+        )
+    }
+
+    @Test
+    fun compartirSinImagenNoOtorgaPermisosDeLectura() {
+        val intent = obtenerIntent(producto)
+
+        assertEquals("text/plain", intent.type)
+
+        assertEquals(
+            0,
+            intent.flags and
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+
+        assertFalse(intent.hasExtra(Intent.EXTRA_STREAM))
+
+        intent.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                assertNull(clip.getItemAt(i).uri)
+            }
+        }
+    }
+
+    @Test
+    fun selectorIncluyeFlagNewTask() {
+        val chooser = obtenerChooser(producto)
 
         assertTrue(
-            intent.hasExtra(Intent.EXTRA_STREAM)
+            chooser.flags and
+                    Intent.FLAG_ACTIVITY_NEW_TASK != 0
         )
     }
 

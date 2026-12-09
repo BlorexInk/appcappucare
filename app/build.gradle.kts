@@ -43,6 +43,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
     tasks.withType<Test>().configureEach {
         extensions.configure<JacocoTaskExtension> {

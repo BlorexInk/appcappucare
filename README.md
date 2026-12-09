@@ -557,12 +557,12 @@ Las pruebas utilizan JUnit, Mockito, Robolectric y MockWebServer, según los req
 
 | Componente | Pruebas ejecutadas | Aprobadas | Fallos | Errores |
 |---|---:|---:|---:|---:|
-| Aplicación Android | 834 | 834 | 0 | 0 |
+| Aplicación Android | 838 | 838 | 0 | 0 |
 | SyncController | 87 | 87 | 0 | 0 |
 | MedicamentoController | 15 | 15 | 0 | 0 |
 | IaController | 39 | 39 | 0 | 0 |
 | UsuariosController | 32 | 32 | 0 | 0 |
-| Total | 1007 | 1007 | 0 | 0 |
+| Total | 1011 | 1011 | 0 | 0 |
 
 Los resultados corresponden a ejecuciones independientes de las pruebas de Android y Spring Boot. No se registraron pruebas omitidas.
 
@@ -617,15 +617,15 @@ Las pruebas unitarias de Android abarcan los siguientes componentes:
 
 #### Cobertura de Android
 
-Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. Se ampliaron las pruebas de persistencia, sincronización, clientes HTTP, ViewModels y validadores.
+Se configuró JaCoCo para registrar también clases sin información de ubicación cargadas durante las pruebas con Robolectric. Se ampliaron las pruebas de persistencia, sincronización, clientes HTTP, ViewModels, validadores y funciones para compartir productos. La última ejecución completa de pruebas unitarias de Android finalizó con 838 pruebas aprobadas, sin fallos, errores ni omisiones.
 
 Resultados de cobertura del 9 de diciembre de 2026:
 
 | Métrica | Cubiertas (lógica seleccionada) | Total seleccionado | Cobertura seleccionada | Cobertura global Android |
 |---|---:|---:|---:|---:|
-| Instrucciones | — | — | — | 21,05% |
-| Líneas | 2492 | 2698 | 92,36% | 31,21% |
-| Ramas | — | — | — | 39,26% |
+| Instrucciones | — | — | — | 21,24% |
+| Líneas | 2529 | 2735 | 92,47% | 31,62% |
+| Ramas | — | — | — | 39,62% |
 
 El cálculo seleccionado suma los contadores de los paquetes `model`, `network`, `repository`, `repository.api`, `repository.sync`, `room`, `room.dao`, `room.entities`, `utils` y `viewmodel`, bajo `com.blorex.appcappucare`. No corresponde a un promedio simple de porcentajes. Se excluyen los paquetes `ui` y el paquete principal, sin eliminar sus datos del informe global.
 
@@ -667,7 +667,7 @@ Los informes de cobertura se generan localmente y no se incluyen en el repositor
 
 El 8 de diciembre de 2026 se completaron satisfactoriamente nueve comprobaciones de regresión informadas por el equipo: inicio de sesión, CRUD de productos, persistencia tras reinicio, sincronización con Spring Boot, carrito y stock, venta simulada e historial, usuarios y perfiles, Gemini y openFDA. La consulta de ibuprofen devolvió cinco resultados; ibuprofeno en español no obtuvo coincidencias.
 
-El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. Estas comprobaciones manuales son independientes de las 1007 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
+El 9 de diciembre se comprobaron adicionalmente la comunicación entre servicios, la sincronización de usuarios y la prevención de reaparición de usuarios eliminados. Estas comprobaciones manuales son independientes de las 1011 pruebas automatizadas. La lectura QR completa y el APK firmado siguen pendientes.
 
 ## Preparación para la presentación
 
